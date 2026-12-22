@@ -1,0 +1,296 @@
+{
+  "FOUP": {
+    "version": "1.2",
+    "initial": {
+      "device_id": "FOUP-01",
+      "capacity": 25,
+      "start_time": 0,
+      "wafer_ids": [
+        "W01",
+        "W02",
+        "W03",
+        "W04",
+        "W05",
+        "W06",
+        "W07",
+        "W08",
+        "W09",
+        "W10",
+        "W11",
+        "W12",
+        "W13",
+        "W14",
+        "W15",
+        "W16",
+        "W17",
+        "W18",
+        "W19",
+        "W20",
+        "W21",
+        "W22",
+        "W23",
+        "W24",
+        "W25"
+      ]
+    },
+    "states": {
+      "NORMAL": [
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "EMPTY": [
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "PICKING": [
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "RETURNING": [
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "FAULT": [
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "fields": {
+      "device_id": "设备编号",
+      "capacity": "最大槽位容量，不跟踪槽位编号",
+      "wafers": "本批次全部晶圆引用，快照输出ID",
+      "active_wafer": "正在操作的晶圆引用，快照输出ID或null",
+      "total_count": "全部关联晶圆数",
+      "waiting_count": "正常未取出数",
+      "wip_count": "总数减去未加工、已完成及损坏数",
+      "finished_count": "正常完成并回盒数",
+      "damaged_count": "损坏数量，原因由晶圆实例记录",
+      "resident_count": "物理库存，含尚未移出的盒内损坏片",
+      "state": "五位独热编码",
+      "state_start_time": "状态开始时刻，秒",
+      "state_duration": "当前仿真时刻减状态开始时刻，秒"
+    },
+    "rules": [
+      "异常优先于装卸，空闲时按物理库存判断空盒",
+      "损坏片不回盒，已损坏与物理移出独立",
+      "非空批次全部分类、盒内仅有正常完成片、无装卸且DES确认清场后结束"
+    ]
+  },
+  "EFEM": {
+    "version": "1.0",
+    "initial": {
+      "device_id": "EFEM-01",
+      "foup": "FOUP-01",
+      "load_device": "LL-A",
+      "unload_device": "LL-B",
+      "start_time": 0
+    },
+    "timing_s": {
+      "load_time": 15,
+      "transport_time": 12,
+      "placement_time": 3,
+      "unload_time": 5
+    },
+    "states": {
+      "IDLE": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "LOADING": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "UNLOADING": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "FAULT": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    "fields": {
+      "device_id": "设备编号",
+      "foup": "FOUP 实例",
+      "load_device": "进片锁腔 LL A",
+      "unload_device": "退片锁腔 LL B",
+      "active_wafer": "单个操作晶圆实例，空闲时为空",
+      "load_time": "进片总时长（秒）",
+      "unload_time": "退片总时长（秒）",
+      "state": "空闲、进片、退片、异常四位独热编码",
+      "load_allowed": "空闲且 LL A 为大气态",
+      "unload_allowed": "空闲且 LL B 为大气态",
+      "state_start_time": "本次进入当前状态的仿真时刻（秒）",
+      "state_duration": "当前仿真时刻减状态开始时刻（秒）",
+      "remaining_time": "动作剩余秒数，空闲为零，异常期间冻结"
+    },
+    "rules": [
+      "锁腔提供 device_id 和布尔属性 is_atmospheric。两个允许信号独立计算，可同时为真。",
+      "进片有效用时 [0,12) 为取片及传输，[12,15) 为放片。阶段切换不改变进片状态开始时刻。",
+      "退片为一个连续动作。异常暂停，恢复后沿用剩余时长。动作由外部显式结束。",
+      "本类不检查槽位、不预约资源、不推进时钟、不修改其他设备或晶圆。"
+    ]
+  },
+  "LL": {
+    "initial": {
+      "LL-A": "ATM",
+      "LL-B": "VAC"
+    },
+    "capacity": 1,
+    "switch_s": 10
+  },
+  "TM": {
+    "pick_s": 5,
+    "rotate_s": 10,
+    "place_s": 5,
+    "actions": [
+      "PICK",
+      "ROTATE",
+      "PLACE",
+      "WAIT"
+    ],
+    "reach": {
+      "TMA": [
+        "LL-A",
+        "LL-B",
+        "PM1",
+        "PM2",
+        "PM3",
+        "PM4"
+      ],
+      "TMB": [
+        "PM5",
+        "PM6",
+        "PM7",
+        "PM8",
+        "PM9"
+      ]
+    }
+  },
+  "TBS": {
+    "stations": [
+      "TBS-A",
+      "TBS-B"
+    ],
+    "slots_s": {
+      "IN": 50,
+      "OUT": 2
+    },
+    "capacity_per_slot": 1
+  },
+  "PM": {
+    "modes": [
+      "IDLE",
+      "PROCESS",
+      "DONE",
+      "CLEAN",
+      "PAUSED_PROCESS",
+      "PAUSED_CLEAN"
+    ],
+    "clean_s": 50,
+    "wlc_s": 30,
+    "capacity": 1
+  },
+  "interface": {
+    "version": "2.0",
+    "source": "方案v0.html",
+    "EFEM_actions": [
+      "LOAD(recipe)",
+      "EXIT",
+      "WAIT"
+    ],
+    "fields": {
+      "W": "阶段3 + 位置19 + 就绪等待 + 驻留余量 + 驻留激活 + 两阶段各自最短工时及兼容数",
+      "P": "PM1 至 PM9 工时，0 不兼容",
+      "F": "待进、已释放待进、正常回盒",
+      "G": "总片数、正常回盒比例、已用秒数",
+      "LL": "目标压力 [大气,真空]、切换剩余、占用",
+      "TBS": "缓冲剩余、占用",
+      "PM": "模式索引、健康、剩余时间",
+      "robot": "子阶段索引、持片、剩余时间"
+    },
+    "notes": [
+      "设备类别以整数输出，PM、TM、EFEM 的首列由网络嵌入4维后合计6维。",
+      "LL 单槽，进片启动时检查大气态。EFEM 在动作开始时接管晶圆。",
+      "取出完成释放源，放入完成占用目标。PM故障暂停加工或清洁，完工待取时驻留不停。",
+      "同时间先完成到期动作再发故障。WAIT 不改变设备，时间推进及联合动作冲突由 DES 负责。",
+      "取片已启动后允许完成，若PM故障则清洁暂停。放片中目标 PM 故障，动作结束后继续持片。",
+      "先取片再旋转，持片可提前旋转至尚未空闲的兼容目标。不同槽位独立互锁。",
+      "使用 Equipment.fault 注入 PM 故障。单独设备的异常方法不在组合接口内直接调用。"
+    ],
+    "positions": [
+      "FOUP",
+      "EFEM",
+      "TMA",
+      "TMB",
+      "LL-A",
+      "LL-B",
+      "TBS-A.IN",
+      "TBS-A.OUT",
+      "TBS-B.IN",
+      "TBS-B.OUT",
+      "PM1",
+      "PM2",
+      "PM3",
+      "PM4",
+      "PM5",
+      "PM6",
+      "PM7",
+      "PM8",
+      "PM9"
+    ],
+    "codes": {
+      "TM": [
+        "IDLE",
+        "PICK",
+        "ROTATE",
+        "PLACE"
+      ],
+      "EFEM": [
+        "IDLE",
+        "TRANSPORT",
+        "PLACE",
+        "UNLOAD"
+      ]
+    }
+  },
+  "example": {
+    "recipes": {
+      "single": [
+        200,
+        200,
+        200,
+        200,
+        300,
+        300,
+        300,
+        300,
+        300
+      ]
+    },
+    "batch": "默认全部为 single，释放时间 0，可用构造参数替换"
+  }
+}

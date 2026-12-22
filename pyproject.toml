@@ -1,0 +1,9 @@
+[project]
+name = "cluster-tool-scheduling"
+version = "0.1.0"
+description = "集束型半导体设备离散事件仿真与在线调度"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.uv]
+package = false
