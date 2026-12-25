@@ -14,6 +14,57 @@ ClusterToolScheduling · v0.1.0 · Python 3.12
 
 **任务一当前范围** 已按[官方 QA 核对表](docs/task1-qa-gap.md)接入每腔双槽和加工故障回盒重投。调度接口见[控制说明](docs/task1-control.md)。同腔进退混用、LL/TBS 故障处置尚未启用。
 
+## 项目框架
+
+从 [协作指南](CONTRIBUTING.md) 了解分支和评审流程，从 [文档索引](docs/README.md) 进入各专项手册。下图实线表示已有调用，虚线表示后续模块接入方向。
+
+```mermaid
+flowchart TD
+    S[场景生成] -.-> D[数据集]
+    D -.-> L[场景加载 make_env]
+    C[设备配置] --> L
+    B[批量评测 benchmark] --> R[run_simulation.py]
+    R --> L
+    L --> E[ClusterToolEnv]
+    R -->|调用 choose| P[策略回调]
+    A[基线 / 启发式 / RL] -.-> P
+    P -->|候选编号| R
+    R --> T[RLAdapter]
+    T -->|联合发令| E
+    E --> K[SimPy DES]
+    K -->|已发生事件与状态| E
+    E --> M[指标与日志]
+    M -.-> V[可视化]
+```
+
+```text
+cluster-tool-scheduling/
+├── run_simulation.py          单场景运行、联合决策和整批评估
+├── configs/                   设备、故障规则和默认批次
+├── simulator/                 DES 内核与 devices/ 单体设备
+├── environment/               原生观测、动作、日志和指标
+├── rl_adapter/                特征编码、候选编号与条件掩码
+├── evaluation/                场景加载和多策略评测
+├── scenarios/                 预留场景生成器
+├── data/                      预留 official、train、validation、test
+├── algorithms/                预留策略实现
+│   ├── baselines/             基线规则
+│   ├── heuristics/            启发式调度
+│   └── rl/                    networks/ 网络与 ppo/ 训练
+├── models/                    normal、fault 本地检查点
+├── visualization/             预留设备视图和甘特图
+├── outputs/                   本地实验与验收报告
+├── tests/                     devices/ 设备测试与 fixtures/ 契约样本
+├── docs/                      交接、接口和设计记录
+├── .github/                   自动化测试和 PR 模板
+├── CONTRIBUTING.md            团队协作流程
+└── AGENTS.md                  编程助手工作约定
+```
+
+**三个协作接口**　数据负责人按 [场景协议](data/README.md) 提供批次，算法负责人实现 [choose 回调](algorithms/README.md)，评测负责人用 [benchmark](evaluation/README.md) 在同一配置下对比结果。只有 [仿真内核](simulator/README.md) 更新设备，原生策略经 [环境](environment/README.md) 发令，模型可通过 [RL 适配器](rl_adapter/README.md) 交互。
+
+预留目录目前仅提供 README。小型可运行输入见 [测试样本](tests/fixtures/README.md)。[模型目录](models/README.md) 和 [输出目录](outputs/README.md) 仅跟踪说明文件。
+
 ## 已确认的工程约定 · TM 提前转向
 
 **取片必须对准。提前空转和预约分别可配置。** 修改 [configs/device_models.json](configs/device_models.json) 的 `TM.empty_rotation` 后新建环境或 reset。缺项或类型错误将报错。可复制整份 JSON 到其他路径，用 `run_simulation.py --config <路径>` 单独比较。`env.get_rules()` 和 `info["rules"]` 提供同一配置的副本。
@@ -82,6 +133,10 @@ from simulator.wafer import Wafer, WaferQuality
 
 ## 框架与分工
 
+先读 [多人协作与扩展指南](CONTRIBUTING.md)。数据、算法和仿真分别在独立分支开发，通过场景 JSON、策略回调和统一结果对接。提交 PR 后由 [GitHub Actions](.github/workflows/tests.yml) 运行回归测试。
+
+从根目录运行 `uv run --locked python run_simulation.py --scenario tests/fixtures/task1_mixed.json` 检查输入。省略 `--scenario` 时保留默认配置。Python 入口 `evaluation.scenario.make_env(scenario=None, *, config=DEFAULT_CONFIG, check_invariants=True)` 返回独立的 ClusterToolEnv。使用 `uv run --locked python -m evaluation.benchmark --help` 查看多场景、多策略评测参数。
+
 | 目录或文件 | 内容 | 当前状态 |
 | --- | --- | --- |
 | simulator/config.py | 读取仿真入口，解析相对路径与旧设备配置 | 任务一 |
@@ -103,22 +158,15 @@ from simulator.wafer import Wafer, WaferQuality
 | [environment/event_text.py](environment/event_text.py) | 逐事件中文终端文本，保留模拟时刻精度 | 任务一 |
 | tests/ | 设备回归、环境接口、故障及配方单片验收 | 任务一 |
 | run_simulation.py | DES 初始观测与策略运行入口 | 任务一 |
-| visualization/ | 设备界面、交互与甘特图 | 任务一后续，空 |
-| scenarios/ | 场景生成、加载与校验 | 任务二，空 |
-| algorithms/baselines/ | FIFO、SPT、最早可用 PM | 任务二，空 |
-| algorithms/rl/ | 共享网络及正常、故障训练 | 任务三、四，空 |
-| data/official/、train/、validation/、test/ | 四个子目录均位于 data 下 | 任务二，空 |
-| models/normal/、models/fault/ | 训练权重 | 任务三、四，空 |
-| evaluation/ | 批量评测及算法对比 | 共同开发，空 |
-| outputs/、docs/ | 实验输出、项目文档 | 任务一 |
+| [configs](configs/README.md)、[单体设备](simulator/devices/README.md) | 配置入口和设备职责 | 任务一 |
+| [tests](tests/README.md)、[设备测试](tests/devices/README.md) | 回归与验收 | 任务一 |
+| [visualization](visualization/README.md) | 设备界面、交互与甘特图 | 预留 |
+| [scenarios](scenarios/README.md)、[data](data/README.md) | 场景生成与数据划分 | 预留 |
+| [基线](algorithms/baselines/README.md)、[启发式](algorithms/heuristics/README.md) | 规则策略与组合调度 | 预留 |
+| [强化学习](algorithms/rl/README.md)、[网络](algorithms/rl/networks/README.md)、[PPO](algorithms/rl/ppo/README.md) | 模型与训练 | 预留 |
+| [evaluation](evaluation/README.md) | 任务一场景加载、策略隔离和批量评测 | 公共 |
 | pyproject.toml、uv.lock、.python-version | 统一 Python 版本与依赖 | 公共 |
-| AGENTS.md、.gitignore | 协作规范与版本控制 | 公共 |
-
-Git 不跟踪空目录。发布 ZIP 包含全部空目录。通过 Git 获取源码后，可从根目录运行以下命令恢复空目录，不会写入占位文件。
-
-```sh
-python -c "from pathlib import Path; [Path(p).mkdir(parents=True,exist_ok=True) for p in 'scenarios algorithms/baselines algorithms/rl evaluation visualization data/official data/train data/validation data/test models/normal models/fault outputs docs'.split()]"
-```
+| [AGENTS.md](AGENTS.md)、[PR 模板](.github/pull_request_template.md) | 协作规范与评审 | 公共 |
 
 ## 强化学习适配层
 

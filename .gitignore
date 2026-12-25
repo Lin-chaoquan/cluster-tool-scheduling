@@ -3,7 +3,15 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .uv-cache/
-outputs/
+/outputs/*
+!/outputs/README.md
 /output/pdf/
-models/
+/models/*
+!/models/README.md
+!/models/normal/
+!/models/fault/
+/models/normal/*
+/models/fault/*
+!/models/normal/README.md
+!/models/fault/README.md
 *.log

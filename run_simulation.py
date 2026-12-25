@@ -4,7 +4,7 @@ from importlib import import_module
 import json
 import sys
 
-from environment import ClusterToolEnv
+from evaluation.scenario import make_env
 from rl_adapter import RLAdapter
 from simulator.actions import ACTUATOR_IDS
 from simulator.config import DEFAULT_CONFIG
@@ -47,11 +47,12 @@ def run_episode(adapter, choose, *, seed=0, max_steps=10000, next_time=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=DEFAULT_CONFIG, help="仿真配置或设备 JSON")
+    parser.add_argument("--scenario", help="任务一场景 JSON，包含配方、批次和可选故障")
     parser.add_argument("--policy", help="可信 Python 模块:选择函数")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--max-steps", type=int, default=10000)
     args = parser.parse_args(argv)
-    adapter = RLAdapter(ClusterToolEnv(config=args.config, check_invariants=True))
+    adapter = RLAdapter(make_env(args.scenario, config=args.config))
     if args.policy:
         module, _, name = args.policy.partition(":")
         if not module or not name:

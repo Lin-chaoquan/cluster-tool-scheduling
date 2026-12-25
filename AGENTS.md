@@ -6,6 +6,15 @@
 从仓库根目录运行 uv run --locked python -m unittest discover -s tests -v。
 当前仅任务一，未经明确要求不填充其他任务目录。
 
+## 多人共同开发
+
+1. 先读 [协作指南](CONTRIBUTING.md)、目标目录 README 和相关 Issue。用 `git status -sb` 检查本地改动，不覆盖同伴工作。预留目录中的 README 描述未来接口，不能据此认定算法已经实现。
+2. 新工作从更新后的 main 建立独立的 `feat/<主题>`、`fix/<主题>` 或 `docs/<主题>` 分支。一项行为一个 PR。已经在功能分支上时继续当前工作，不擅自切换或重写他人提交。
+3. 数据负责人维护 data、scenarios 和版本化场景，算法负责人维护 algorithms 和模型说明，环境负责人维护 environment、rl_adapter，仿真负责人维护 simulator 与 configs。evaluation、依赖锁和 CI 由相关负责人共同评审。并行改动同一接口前先在 Issue 对齐输入输出、错误行为和兼容计划。
+4. 场景用 `evaluation.scenario.make_env` 创建独立环境。策略模块通过 `模块:choose` 加载，用 `python -m evaluation.benchmark` 比较。调整数据或评测协议时同步 tests/test_evaluation.py、样本和对应说明。不要给各算法复制环境或增加特例。
+5. 使用 `uv sync --locked` 安装依赖。先跑模块 README 中的测试，再跑全量测试。修改依赖同步 pyproject.toml 和 uv.lock。PR 中列出验收命令、结果及对旧实验的影响。
+6. 按路径暂存，检查 `git diff --cached --stat` 和 `git diff --cached --check`。排除本机凭据、权重、大型数据和运行产物。获得推送授权后推送自己的分支，按 PR 模板请求相关同伴评审，核对 regression 结果。冲突时保留双方有效改动并重测，不强推共享分支。
+
 ## 任务一 DES 与强化学习接入
 
 先读 [交接手册](docs/des-handover.md) 和 [逐列特征、动作与区间字段](docs/task1-rl-adapter.md)。Python 3.12，在根目录执行 `uv sync --locked`。运行 `uv run --locked python run_simulation.py` 仅输出默认 25 片初始帧。接入可信模块后用 `uv run --locked python run_simulation.py --policy my_policy:choose`。固定路线留在 tests，不引入生产入口。
