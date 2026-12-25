@@ -1,0 +1,138 @@
+# 任务一 · 强化学习适配器接入说明
+
+`RLAdapter` 将 [统一环境](task1-scheduler.md) 的现场转换为可供三动作头使用的特征、索引和掩码。设备、晶圆及 SimPy 时钟都由原环境维护。适配器可以接管一个运行中的实例，只有显式 `reset()` 会重建现场。网络、采样、奖励权重及训练由算法侧实现。
+
+## 1　运行一次联合决策
+
+在仓库根目录使用 `uv run --locked python` 运行。下例显式选取发令组合，演示候选与掩码的用法。各头所选行号在一次 `step` 中同时生效。若使用自动采样，应按当时的条件掩码采样并保存实际掩码。
+
+```python
+from environment import ClusterToolEnv
+from rl_adapter import RLAdapter
+
+env = ClusterToolEnv(batch={"W01": ("single", 0), "W02": ("single", 0)},
+                     check_invariants=True)
+adapter = RLAdapter(env, time_scale_s=300, auto_wait=True)
+obs, info = adapter.reset(seed=0)
+assert not obs["W"] and obs["F"] == [[2, 2, 0]]
+
+wanted = {"EFEM": ("LOAD_LAST", "single"),
+          "TMA": ("WAIT", None),
+          "TMB": ("ROTATE", "TBS-B.IN")}
+selected = {}
+for actor in ("EFEM", "TMA", "TMB"):
+    rows = info["candidates"][actor]
+    if not rows:
+        continue
+    mask = adapter.get_conditional_mask(actor, selected, next_decision_at=25)
+    selected[actor] = next(row["candidate_id"] for row, ok in zip(rows, mask)
+                           if ok and row["command"] == wanted[actor])
+
+adapter.validate_joint_action(selected, next_decision_at=25)
+obs, reward, done, truncated, info = adapter.step(selected, next_decision_at=25)
+assert info["time"] == 25 and info["dt"] == 25
+assert obs["wafer_ids"] == ("W01",) and len(obs["W"][0]) == 28
+assert obs["ll_slots"]["LL-A"]["fifo"] == (0,)
+assert any(c["command"] == ("PICK", "LL-A") for c in info["candidates"]["TMA"])
+```
+
+第 25 秒 W01 已到真空侧，W02 仍在 FOUP。默认朝向下 TMA 可以取片。单片提前发运通过 `LOAD_LAST` 指定，切压由设备交接触发。
+
+## 2　状态与行号
+
+依据为方案 v0 第 2、4 节、[官方 QA 核对表](task1-qa-gap.md)和已确认的建模约定。当前编码适用于两道工序、9 台 PM、2 个专用双槽 LL、4 个独立 TBS 槽和 3 个执行器。配置可以互换两个 LL 的角色。非标准资源集合会明确报错，原生环境的拓扑配置能力保留。
+
+`adapter.observe()` 随时读取当前编码。行号从 0 开始，下标切片右端不含。返回普通 Python 字典、列表和元组，无需 PyTorch。特征向量内时间除以 `time_scale_s`，工程默认值 300。取 1 可直接查看秒数。所有带 `_s` 的字段、`info["time"]`、`info["dt"]` 和 `next_decision_at` 始终以秒为单位。归一化不截断超时负值。
+
+| 观测键 | 形状或含义 |
+| --- | --- |
+| `W` | 在制片数 N × 28。片在 EFEM 启动进片时加入，在实际回盒或隔离时移除。没有在制片时返回空列表 |
+| `W_extra` | 与 W 逐行对应。含强退 `return_required`、损坏 `is_damaged`、队首 `is_queue_head`、重投在途 `is_reentry` 和中断详情 |
+| `P` | 本批次配方数 K × 18。首道 4 个工时、4 个兼容位，末道 5 个工时、5 个兼容位。正工时代表兼容 |
+| `F` | K × 3。待进数、其中已释放数、良品回盒数。前两项含已回盒待重投片 |
+| `recipe_row` | `P[recipe_row[i]]` 与 `F[recipe_row[i]]` 关联第 i 行 W。仅保留本批次实际使用的配方，按原配方表排序，整轮不变 |
+| `resources` | 按资源名称查询向量，长度因设备类型而异。拼接资源前由模型分别投影 |
+| `G` | 批次总片数、良品回盒比例、归一化后的当前时间 |
+| `ll_slots` | 每个锁腔的 `slots` 为物理槽号到 W 行的映射，空槽为 None。`fifo` 是取片顺序对应的 W 行，`reserved_slot_id` 是实际交接预约槽 |
+| `reentry` | 仅含已物理回盒的待重投片。每行给出 `recipe_row`、中断详情和 `can_reload`。实际能否立即重投取决于该时刻 EFEM 候选 |
+| `wafer_ids`、`recipe_ids`、`resource_ids`、`reentry_ids` | 分别对应 W、P 和 F、资源、重投表。编号仅供关联与调试，跨决策按片号匹配。W 和重投表的行号可变 |
+| `time_s`、`time_scale_s` | 原始仿真时刻与缩放尺度 |
+
+中断详情含原工序号 `interrupted_stage`（1 或 2）、原 PM 资源行 `interrupted_pm`、有效剩余秒数 `remaining_processing_s` 和归一值 `remaining_processing`。无中断时前三者为 None，归一值为 0。故障片回到 FOUP 时清除强退标志，在重投工序真正开工时清除中断详情。算法应同时读取 F 和重投表，不能把重投片重复加入库存。
+
+### W 的 28 列
+
+| 切片 | 特征 |
+| --- | --- |
+| `0:3` | 已完成 0、1、2 道工序的独热编码 |
+| `3:21` | 实际位置独热编码，顺序与 `resource_ids` 相同 |
+| `21:24` | 就绪等待、剩余驻留、驻留激活标志。开始取片停止等待，取片完成解除驻留 |
+| `24:26`、`26:28` | 分别为两道工序的最短工时与兼容 PM 数，已完成的工序两列清零 |
+
+LL 内两片在出片侧压力就绪时同时起算等待，实际只能取出队首。PM 的驻留从加工完成到实际离腔，默认上限 30 秒。已对准时最晚可在完工后 25 秒启动 5 秒的取片。候选合法仍可能超时。
+
+### 18 个资源
+
+位置依次为 PM1～9、LL-A、LL-B、TBS-A.IN、TBS-A.OUT、TBS-B.IN、TBS-B.OUT、TMA、TMB、EFEM。各类枚举及端点顺序见 [schema.py](../rl_adapter/schema.py)。
+
+| 资源 | 维数 | 列顺序 |
+| --- | ---: | --- |
+| PM | 8 | 空闲、加工、完工待取、清洁、中断待回盒、清洁暂停六位独热，健康位、剩余工时。健康为 1。中断加工的余时随晶圆保存 |
+| LL | 8 | 目标大气、目标真空、切压余时、片数 0～2、端口已预约、在途 LAST、在途或已约定 REFILL、进片腔标志 |
+| TBS 槽 | 2 | 缓冲余时、占用标志。每个槽独立计时 |
+| TMA、TMB | 26、24 | 取片、旋转、放片、空闲四位独热，实际持片、动作余时、当前朝向、目标朝向。TMA 端点为两腔、PM1～4、四槽，TMB 为 PM5～9、四槽 |
+| EFEM | 11 | 进片、退片、空闲三位独热，实际持片、整次交接余时、最近到达端点和目标端点。端点顺序 FOUP、LL-A、LL-B。初始未知、无目标及隔离区以全零表示 |
+
+## 3　动作与掩码
+
+`info["candidates"]` 和 `adapter.get_candidates()` 按执行器分组。每个候选包含下列信息。
+
+- `actuator`、`candidate_id` 和原始二元组 `command` 唯一对应本次选择。候选编号按每个头从 0 开始。外部手动故障、恢复、重置或时间推进后必须重新读取，旧编号可能对应别的动作。
+- `action_type` 和 `transfer_mode` 将原有 13 种指令组织为 7 类动作和 3 种模式。只选择实际返回的候选行，每头最多一行。
+- `source`、`destination`、`resource_row` 表示起点、终点和相关端口。取片关联源，放片与旋转关联目标。空手旋转可提前到位，不绑定晶圆。
+- `wafer_row`、`recipe_row`、`reentry_row` 关联 W、P/F 和重投表。无关联时为 None。初投引用配方，重投引用盒内重投行，退片绑定锁腔队首。
+- `reserved_port` 是本次发令需要独占的端口，`duration_s` 是机械动作工时。WAIT 的值为 0，实际耗时取 `info["dt"]`。
+
+| 动作类型 | 可用模式 | 作用 |
+| --- | --- | --- |
+| LOAD、RELOAD | NORMAL、LAST、REFILL | 正常装载，首片放妥即抽真空，或第二片装入后约定取一片回气补位 |
+| EXIT | NORMAL、LAST | 逐片退回或提前结束本侧退片。损坏片送隔离，强退片回盒后等待重投 |
+| PICK、ROTATE | NORMAL | 取片或转向，转向完成后另发取放指令 |
+| PLACE | NORMAL、LAST | 正常放片，或退片腔收到首片后提前回气 |
+| WAIT | NORMAL | 该执行器等待，也可在提交时省略 |
+
+`get_action_mask()` 与 `info["action_mask"]` 逐行对应各头独立可选性。忙碌头返回空列表，跳过该头。按 EFEM、TMA、TMB 顺序调用 `get_conditional_mask(actor, prefix)`，前缀要包含此前所有非忙碌头，含主动 WAIT。已选动作只用于校验，直至 `step` 才实际发令。相同转向目标不必然冲突，按独占端口判定。
+
+每个空闲头都可用 WAIT 补齐。没有后续事件且仍可行动时，条件掩码会排除只能组成全等待的选择。若策略明确等待到将来，给掩码、预检和发令传入同一个 `next_decision_at`。掩码检查本次物理合法性和组合能否补齐，不预测未来死锁。当前已受阻时先处理 `progress`，避免反复空转。
+
+## 4　时间与统计
+
+`step(selected, next_decision_at=...)` 返回 `(obs, reward, done, truncated, info)`。原始环境的奖励为 0.0。可省略下一时刻，按有效事件推进。若传入绝对秒数，必须有限且严格晚于当前时刻，可用小数。普通事件照常结算，故障、恢复、判损及完工可提前返回。只提供已发生的故障信息。
+
+默认 `auto_wait=True` 只在事件模式下合并无选择的等待。可提前转向就会交回控制。指定时刻与异常边界都不会跳过。`auto_wait=False` 保留逐事件返回。`info["auto_wait_steps"]` 统计本次额外的空提交次数。
+
+`info["dt"]` 为整个区间的实际秒数。`info["interval"]` 汇总本次发令和后续自动等待，算法可据此计算一次区间奖励。
+
+| 字段 | 本区间的增量 |
+| --- | --- |
+| `completed`、`damaged_count`、`disposed_count` | 良品回盒、判损、实际隔离片数 |
+| `processing_interruptions`、`fault_returns` | 加工中断次数、故障片实际回盒次数 |
+| `completed_stages` | 新完工工序列表，含 `wafer_id`、`pm_id`、`stage` 和 `time_s` |
+| `residence_violation_count`、`residence_overtime_s` | 新违规次数及本区间新产生的超时秒数 |
+| `ready_wait_s` | 全部在制片就绪等待时间之和，单位晶圆秒。带余片切压时在切压开始处截断 |
+
+批次离片并完成必要清洁后 `done=True`。全批成功另查 `env.get_metrics()["all_successful"]`。若 `info["progress"]["status"] == "blocked"`，可通过 `adapter.step({})` 取得原环境的 `truncated=True`、`reason="blocked"` 及等待关系。训练侧应区分物理受阻与单纯按采样长度切分轨迹。
+
+## 5　回归核对
+
+从仓库根目录运行 `uv run --locked python -m unittest discover -s tests -v`。测试以相同配方、同一动作和决策时刻对照原生与适配入口。以下为仓库固定轨迹，供核对接口和时钟。训练策略可以产生其他时序。
+
+| 场景 | 片数 | 完工秒数 |
+| --- | ---: | ---: |
+| 单 Run | 25 | 9716 |
+| 混 Run 1 | 25 | 9236 |
+| 混 Run 2 | 25 | 8976 |
+| 混 Run 3 | 25 | 6726 |
+| 首道 125 秒中断，回盒后换腔重做 | 1 | 852 |
+
+双片路线使用 [paired_steps](../tests/paired_path.py) 的 12 组双片和末尾单片。对照测试见 [test_rl_parity.py](../tests/test_rl_parity.py)，动作和决策边界测试见 [test_rl_adapter.py](../tests/test_rl_adapter.py)。

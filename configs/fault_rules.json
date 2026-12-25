@@ -1,0 +1,10 @@
+{
+  "PM": {
+    "processing_fault": "restart",
+    "cleaning_fault": "resume"
+  },
+  "notes": [
+    "加工中故障先经退片通道回 FOUP。重投时 restart 重做中断工序，resume 仅补剩余工时。",
+    "统一仿真采用 resume，清洁中断后补完剩余时间。故障中取片产生的新清洁任务须在恢复后完整执行。"
+  ]
+}

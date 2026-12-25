@@ -1,92 +1,124 @@
-"""任务一公共入口，Gym 风格五元组，暂不依赖第三方包。"""
-from pathlib import Path
-from math import isfinite, inf
+"""任务一统一在线调度入口。设备状态与仿真时间完全由 simulator 管理。"""
 from copy import deepcopy
-from simulator import Equipment
-from simulator.faults import schedule
-from .action import HEADS, validate
+from math import isfinite
 
-CONFIG = Path(__file__).resolve().parents[1] / "configs" / "device_models.json"
+from simulator import ClusterToolSimulator
+from simulator.actions import ACTUATOR_IDS
+from simulator.config import DEFAULT_CONFIG
+from simulator.deadlock import describe_progress
+from simulator.events import EventKind
+from .action import action_duration_s, validate_actions
+from .metrics import get_metrics
+from .observation import observe
 
 
 class ClusterToolEnv:
-    def __init__(self, *, recipes=None, batch=None, faults=(), config=CONFIG):
+    """策略提交联合动作，可自主指定下一次决策时刻，所有时刻均为秒。"""
+
+    def __init__(self, *, recipes=None, batch=None, faults=(), config=DEFAULT_CONFIG,
+                 check_invariants=False, on_event=None):
         self.config = config
+        self.check_invariants = check_invariants
+        self._on_event = on_event
         self.recipes, self.batch = deepcopy((recipes, batch))
-        self.intervals = tuple(faults)
+        self._fault_intervals = tuple(faults)
         self.reset()
 
     def reset(self, *, seed=0):
-        self.seed = seed  # 设备层当前完全确定，种子仅记录
-        self.machine = Equipment(self.config, self.recipes, self.batch)
-        self._events = schedule(self.intervals, self.machine.pm)
-        self._log = []
-        self._external()
+        """重建独立的时钟、设备和日志，不复用前一批次的事件。"""
+        self.seed = seed
+        self.simulator = ClusterToolSimulator(
+            self.config, self.recipes, self.batch, faults=self._fault_intervals,
+            auto_cycle=True, check_invariants=self.check_invariants,
+            on_event=self._on_event,
+        )
         return self.observe(), self._info()
 
     def observe(self):
-        return self.machine.observe()
+        return observe(self.simulator)
 
     def get_actions(self):
-        return {h:self.machine.candidates(h) for h in HEADS}
+        """策略侧延续原有动作字符串和目标组成的二元组。"""
+        return {actuator_id: [(action.value, target) for action, target in
+                              self.simulator.get_available_actions(actuator_id)]
+                for actuator_id in ACTUATOR_IDS}
+
+    def get_action_requirements(self) -> dict[str, list[dict]]:
+        """与 get_actions() 同序返回各候选的独占端口及机械工时，不实际预约。"""
+        simulator = self.simulator
+        return {
+            actor: [
+                dict(reserved_port=simulator.transfers.required_port(actor, action, target),
+                     duration_s=action_duration_s(simulator, actor, action))
+                for action, target in simulator.get_available_actions(actor)
+            ]
+            for actor in ACTUATOR_IDS
+        }
+
+    def validate_joint_action(self, actions) -> None:
+        """只读检查候选和联合预约，非法时抛出 ValueError。等待时机由 step 单独判断。"""
+        validate_actions(actions, self.get_actions(), self.simulator.transfers.required_port)
+
+    def get_rules(self):
+        """返回当前实例的配方行顺序、设备规则与工时副本。"""
+        return self.simulator.get_rules()
+
+    def get_progress(self):
+        """诊断当前进展来源。既不推进时间，也不屏蔽物理合法的动作。"""
+        return describe_progress(self.simulator, self.get_actions())
+
+    def get_wafer_history(self):
+        """按输入顺序返回全批次记录，含已出系统的晶圆。"""
+        return self.simulator.get_wafer_history()
 
     def _info(self):
-        return dict(time=self.machine.now, candidates=self.get_actions(), seed=self.seed)
+        candidates = self.get_actions()
+        return dict(time=self.simulator.now, candidates=candidates, seed=self.seed,
+                    progress=describe_progress(self.simulator, candidates),
+                    rules=self.get_rules())
 
-    def _record(self, kind, **details):
-        self._log.append(dict(time=self.machine.now, event=kind, **details))
+    def get_log_size(self) -> int:
+        """当前批次已发生的事件条数，可作为下一次增量读取的起点。"""
+        return len(self.simulator.recorder.entries)
 
-    def get_logs(self):
-        return deepcopy(self._log)
+    def get_logs(self, start: int = 0) -> list[dict]:
+        """返回从 start 起的事件副本，默认从本批次第一条开始。"""
+        return self.simulator.recorder.snapshot(start)
 
     def set_fault(self, pm, failed=True):
-        self.machine.fault(pm, failed)
-        self._record("fault" if failed else "recovery", pm=pm)
+        """手动触发或解除 PM 故障。"""
+        self.simulator.set_device_fault(pm, failed)
 
-    def _external(self):
-        while self._events and self._events[0][0] == self.machine.now:
-            _, pm, failed = self._events.pop(0)
-            self.set_fault(pm, failed)
-
-    def _cycle(self):
-        m = self.machine
-        for name, q in m.ll.items():
-            if name in m.locks or not (q.is_atmospheric or q.is_vacuum):
-                continue
-            wants_vacuum = (q.active_wafer is not None) == (name == "LL-A")
-            if wants_vacuum != q.is_vacuum:
-                m.switch(name)
-                self._record("switch", device=name)
-
-    def step(self, actions):
-        """接收 {执行器: (动作, 目标)}。一次推进到最近事件，空字典即等待。"""
-        m = self.machine
-        if m.foup.all_successful:
+    def step(self, actions, *, next_decision_at=None):
+        """一次提交当前联合动作，前进至下一有效事件或指定绝对时刻。"""
+        simulator = self.simulator
+        if simulator.is_finished():
             raise RuntimeError("批次已完成，请 reset")
-        start = m.now
+        start_at_s = simulator.now
+        if next_decision_at is not None and not (
+            type(next_decision_at) in (int, float)
+            and isfinite(next_decision_at) and next_decision_at > start_at_s
+        ):
+            raise ValueError("下一决策时刻必须有限且晚于当前时间")
+
         available = self.get_actions()
-        commands = validate(actions, available)
-        for head, action, target in commands:
-            m.act(head, action, target)
-            self._record(action, head=head, target=target)
-        self._cycle()
-        t = min(m.next_event(), self._events[0][0] if self._events else inf)
-        if not isfinite(t):
-            if any(a != "WAIT" for choices in available.values() for a,_ in choices):
-                raise ValueError("当前可以执行动作，但没有后续事件可供等待")
-            return self.observe(), 0.0, False, True, dict(self._info(), reason="blocked", dt=0)
-        m.advance(t)
-        self._external()
-        self._cycle()
-        self._record("boundary", returned=m.foup.finished_count)
-        return self.observe(), 0.0, m.foup.all_successful, False, dict(self._info(), dt=t-start)
+        commands = validate_actions(actions, available, simulator.transfers.required_port)
+        for actuator_id, action, target in commands:
+            simulator.execute_action(actuator_id, action, target)
+
+        if next_decision_at is not None:
+            reason = simulator.advance_to(next_decision_at, interruptible=True)
+        elif simulator.has_pending_work():
+            reason = simulator.advance_to_next_event(interruptible=True)
+        elif describe_progress(simulator, available)["status"] == "blocked":
+            reason = "blocked"
+        else:
+            raise ValueError("当前可以执行动作，但没有后续事件可供等待")
+        simulator.recorder.record(simulator.now, EventKind.BOUNDARY, reason=reason,
+                                  returned=simulator.foup.finished_count)
+        info = dict(self._info(), dt=simulator.now - start_at_s, reason=reason)
+        return self.observe(), 0.0, simulator.is_finished(), reason == "blocked", info
 
     def get_metrics(self):
-        m = self.machine
-        n = m.foup.finished_count
-        return dict(elapsed_s=m.now, completed=n, total=m.foup.total_count,
-                    completion_rate=n/m.foup.total_count,
-                    makespan_s=m.now if m.foup.all_successful else None,
-                    wph=3600*n/m.now if m.now else 0,
-                    wlc_count=sum(s>0 for _,_,s in m.residence_log),
-                    wlc_overtime_s=sum(s for _,_,s in m.residence_log))
+        """正常回盒数用于 WPH。驻留统计包括已判损仍在腔内的晶圆。"""
+        return get_metrics(self.simulator)

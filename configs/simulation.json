@@ -1,0 +1,8 @@
+{
+  "device_models": "device_models.json",
+  "fault_rules": "fault_rules.json",
+  "default_batch": {
+    "recipe": "single",
+    "release_s": 0
+  }
+}

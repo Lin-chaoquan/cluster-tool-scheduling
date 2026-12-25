@@ -4,5 +4,6 @@ __pycache__/
 .pytest_cache/
 .uv-cache/
 outputs/
+/output/pdf/
 models/
 *.log
