@@ -6,6 +6,9 @@ __pycache__/
 /outputs/*
 !/outputs/README.md
 /output/pdf/
+/data/dataset/v5/raw/
+/data/dataset/v5/pool/
+/data/dataset/v5/events/
 /models/*
 !/models/README.md
 !/models/normal/

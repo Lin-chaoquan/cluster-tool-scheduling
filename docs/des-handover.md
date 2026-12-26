@@ -48,6 +48,8 @@ assert any(r["command"] == ("PICK", "LL-A") for r in info["candidates"]["TMA"])
 
 ## 3　接入模型
 
+**任务一 v5 批次**　从 `scenarios.v5_loader` 导入 `V5Dataset`，用 `env = V5Dataset("train").make_env("train_000_joint", "resume")` 替换默认环境构造。再创建 `RLAdapter(env)`。按批次创建环境，执行 reset 会保留该批次配置。LL 列顺序是工程假设，复现实验时记录所选解释。见[加载和抽样](../scenarios/README.md)。
+
 **推理和批次评估**　在可信的 `my_policy.py` 中提供 `choose(obs, actor, rows, mask, prefix) -> int`。用模型对当前执行器的每个候选行打分，屏蔽 `mask[i] == False` 的行后取最大值或采样，返回 Python 内置整数 `rows[i]["candidate_id"]`。只读使用入参。`prefix` 是本次已选择的执行器到编号的映射，可用于后续动作头的条件输入。
 
 ```sh

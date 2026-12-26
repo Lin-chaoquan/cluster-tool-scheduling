@@ -1,5 +1,7 @@
 # 回归与验收
 
+[v5 加载测试](test_v5_loader.py) 使用两条训练记录。另可用本地数据运行 `uv run --locked python -m tests.check_v5`，批量验收结果的适用范围见[数据核查](../data/dataset/v5/README.md)。
+
 从根目录运行 `uv run --locked python -m unittest discover -s tests -v`。新增测试按 test_*.py 命名，使用独立环境和临时输出目录。
 
 - [设备语义](devices/README.md) 和 [单片路径](single_path.py) 复核机械时序。固定路线仅用于测试。

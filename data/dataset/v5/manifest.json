@@ -1,0 +1,13 @@
+{
+  "version": "v5",
+  "sha256": {
+    "events/test.json": "e042d25c89e213758e4ab3f7dfa6ac0df76672f16a14ec94320dd71f1c2b13be",
+    "events/train.json": "f42d4dd3974d89d7bcd3d779a0534b3f56557c1283e939c9be392b247b5c0b4f",
+    "events/validation.json": "83f02d29932084220802225764c676dfb6c700e19b89395f53db31e19ced40e5",
+    "pool/test.json": "58f06d277d1df5190520ab32e72c87c08209a0380e2b0d556b8156d5b6ca4569",
+    "pool/train.json": "5d959eb1993d6d8d9146da627f69299424899c7b55dd4fa4f09a5efae285e086",
+    "pool/validation.json": "b45e538e75f93147dca2479e3702a8db76ccf8b0f1cc215758f45478db5a1568",
+    "raw/events_v5.zip": "19d7ef19253dc02e16d6c43552aa76e94bddfbefdf3c008ca892a7b49113f0ff",
+    "raw/pool_v5.zip": "e7607d9534a61e5999b903402c293471e34ad24ed7b9551fcf1be9b96a042151"
+  }
+}

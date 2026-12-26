@@ -1,0 +1,4 @@
+[
+  {"scenario": "mixed_run_1", "split": "train", "total_wafers": 19, "recipe_count": 2, "recipe_counts": {"A": 9, "B": 10}, "recipes": {"A": {"stage1_pm": [1, 2, 3, 4], "stage1_time": 200, "stage2_pm": [5, 6, 7], "stage2_time": 300}, "B": {"stage1_pm": [1, 2, 3, 4], "stage1_time": 200, "stage2_pm": [8, 9], "stage2_time": 150}}, "cleaning_time": 50, "wlc_limit": 30, "faults": [], "case_id": "train_000_base", "variant": "base", "ll_s": [10, 10], "tbs_s": [50, 2]},
+  {"scenario": "mixed_run_1", "split": "train", "total_wafers": 19, "recipe_count": 2, "recipe_counts": {"A": 9, "B": 10}, "recipes": {"A": {"stage1_pm": [1, 2, 3], "stage1_time": 220, "stage2_pm": [5, 6, 7], "stage2_time": 270}, "B": {"stage1_pm": [2, 3, 4], "stage1_time": 180, "stage2_pm": [7, 8, 9], "stage2_time": 165}}, "cleaning_time": 50, "wlc_limit": 30, "faults": [], "case_id": "train_000_joint", "variant": "joint", "ll_s": [8, 12], "tbs_s": [40, 3]}
+]

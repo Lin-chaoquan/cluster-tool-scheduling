@@ -43,6 +43,13 @@ class ConfigTests(unittest.TestCase):
         self.assertNotIn("cleaning_fault", self.models["PM"])
         self.assertEqual(load_config(), load_config(DEFAULT_CONFIG.with_name("device_models.json")))
 
+    def test_invalid_asymmetric_ll_timing(self):
+        for timing in ({"pump_down": 8}, {"LL-A": 10}, {"LL-A": 8, "LL-B": False},
+                       {"pump_down": 8, "vent": 0}, {"pump_down": float("inf"), "vent": 10}):
+            self.models["LL"]["switch_s"] = timing
+            with self.subTest(timing=timing), self.assertRaises(ValueError):
+                ClusterToolEnv(config=self.models)
+
     def test_relative_paths_and_default_batch(self):
         models, settings, device_path = load_config(str(self.entry))
         self.assertEqual(device_path, self.devices.resolve())

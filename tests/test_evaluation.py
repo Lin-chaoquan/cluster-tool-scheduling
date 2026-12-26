@@ -8,11 +8,25 @@ from tempfile import TemporaryDirectory
 from evaluation.benchmark import main as benchmark
 from evaluation.scenario import make_env
 from run_simulation import main
+from simulator.config import load_config
 
 CASE = Path(__file__).parent / "fixtures" / "task1_mixed.json"
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_memory_inputs_match_files_and_survive_caller_edits(self):
+        case = json.loads(CASE.read_text())
+        devices = load_config()[0]
+        case["faults"] = [["PM1", 8, 12]]
+        env = make_env(case, config=devices)
+        case["batch"]["W01"][1] = 30
+        case["faults"][0][1] = 9
+        devices["PM"]["clean_s"] = 1
+        self.assertEqual(env.reset(), make_env(CASE).reset())
+        self.assertEqual(env.step({}, next_decision_at=10)[-1]["time"], 8)
+        with self.assertRaisesRegex(ValueError, "未知场景字段"):
+            make_env(dict(case, config=devices))
+
     def test_frame(self):
         with redirect_stdout(StringIO()) as out:
             self.assertEqual(main(["--scenario", str(CASE)]), 0)

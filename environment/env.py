@@ -17,7 +17,7 @@ class ClusterToolEnv:
 
     def __init__(self, *, recipes=None, batch=None, faults=(), config=DEFAULT_CONFIG,
                  check_invariants=False, on_event=None):
-        self.config = config
+        self.config = deepcopy(config) if isinstance(config, dict) else config
         self.check_invariants = check_invariants
         self._on_event = on_event
         self.recipes, self.batch = deepcopy((recipes, batch))

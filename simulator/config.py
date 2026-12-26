@@ -1,5 +1,6 @@
 """任务一配置入口。相对引用从入口文件所在目录解析。"""
 import json
+from copy import deepcopy
 from math import isfinite
 from pathlib import Path
 
@@ -51,14 +52,20 @@ def _validate_simulation(settings: dict) -> None:
         raise ValueError("default_batch.release_s 须为非负有限秒数")
 
 
-def load_config(path: str | Path = DEFAULT_CONFIG) -> tuple[dict, dict, Path]:
+def load_config(path: str | Path | dict = DEFAULT_CONFIG) -> tuple[dict, dict, Path | None]:
     """返回合并后的设备配置、仿真设置和设备文件路径。
 
     直接传入设备 JSON 时从仓库入口补齐仿真设置和故障规则。设备文件中
     的旧版 PM 故障键仍可逐项覆盖默认值，便于复用独立配置副本。
     """
-    source = Path(path).resolve()
-    entry = _read(source)
+    # 数据加载器可传独立设备副本，避免多进程采样时写入共享配置或临时路径。
+    if isinstance(path, dict):
+        if "FOUP" not in path:
+            raise ValueError("内存配置须为完整的设备配置")
+        source, entry = None, deepcopy(path)
+    else:
+        source = Path(path).resolve()
+        entry = _read(source)
     standalone = "FOUP" in entry
     settings = _read(DEFAULT_CONFIG) if standalone else entry
     base = DEFAULT_CONFIG.parent if standalone else source.parent

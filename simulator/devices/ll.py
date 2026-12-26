@@ -43,16 +43,23 @@ class LL(BaseDevice[LLState]):
     capacity = 2
 
     def __init__(self, env: simpy.Environment, device_id: str, initial_pressure: str,
-                 switch_duration_s: float, *, direction: str = "IN",
+                 switch_duration_s: float | dict[str, float], *, direction: str = "IN",
                  on_completed: Callable[[LL, LLState], None] | None = None) -> None:
         """配置中的 ATM、VAC 分别表示初始为大气压和真空。"""
         initial_states = {"ATM": LLState.ATMOSPHERIC, "VAC": LLState.VACUUM}
         _require(initial_pressure in initial_states, "锁腔初始气压须为 ATM 或 VAC")
         _require(direction in ("IN", "OUT"), "锁腔方向须为 IN 或 OUT")
-        _require(type(switch_duration_s) in (int, float) and isfinite(switch_duration_s)
-                 and switch_duration_s > 0, "切压时间须为正的有限秒数")
+        if isinstance(switch_duration_s, dict):
+            _require(switch_duration_s.keys() == {"pump_down", "vent"},
+                     "LL.switch_s 须给出 pump_down、vent 或 LL-A、LL-B")
+            pump, vent = switch_duration_s["pump_down"], switch_duration_s["vent"]
+        else:
+            pump = vent = switch_duration_s
+        _require(all(type(t) in (int, float) and isfinite(t) and t > 0 for t in (pump, vent)),
+                 "切压时间须为正的有限秒数")
         super().__init__(env, device_id, initial_states[initial_pressure])
         self.switch_duration_s = switch_duration_s
+        self.pump_down_s, self.vent_s = pump, vent
         self.direction = direction
         self.slots: dict[str, LLSlot] = {}
         for index in range(1, self.capacity + 1):
@@ -147,7 +154,8 @@ class LL(BaseDevice[LLState]):
 
     def _start_pressure_change(self, state: LLState) -> None:
         """允许留片切压。离开稳定压力时清空留片的就绪时刻。"""
-        self._transition_to(state, self.switch_duration_s, on_complete=self._complete_pressure_change)
+        duration_s = self.pump_down_s if state is LLState.PUMPING_DOWN else self.vent_s
+        self._transition_to(state, duration_s, on_complete=self._complete_pressure_change)
         for slot in self.slots.values():
             if slot.current_wafer is not None:
                 slot.current_wafer.ready_for_pickup_at_s = None

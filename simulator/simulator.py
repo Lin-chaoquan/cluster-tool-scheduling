@@ -111,8 +111,10 @@ class ClusterToolSimulator:
 
     def _create_devices(self, config: dict) -> None:
         """各设备共用一个时钟。端口只包括可以交接晶圆的锁腔、缓冲槽、工艺腔。"""
+        switch = config["LL"]["switch_s"]
+        by_lock = isinstance(switch, dict) and switch.keys() == config["LL"]["initial"].keys()
         self.load_locks = {
-            device_id: LL(self.env, device_id, pressure, config["LL"]["switch_s"],
+            device_id: LL(self.env, device_id, pressure, switch[device_id] if by_lock else switch,
                           direction="IN" if device_id == self.topology.load_port_id else "OUT",
                           on_completed=self._on_port_completed)
             for device_id, pressure in config["LL"]["initial"].items()

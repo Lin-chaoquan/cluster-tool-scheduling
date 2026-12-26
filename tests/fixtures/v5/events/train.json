@@ -1,0 +1,6 @@
+[
+  {"case_id": "train_000_joint", "mode": "resume", "faults": [{"pm": 1, "start_s": 400, "end_s": 500}]},
+  {"case_id": "train_000_joint", "mode": "restart", "faults": [{"pm": 1, "start_s": 400, "end_s": 500}]},
+  {"case_id": "train_000_base", "mode": "resume", "faults": [{"pm": 1, "start_s": 200, "end_s": 300}]},
+  {"case_id": "train_000_base", "mode": "restart", "faults": [{"pm": 1, "start_s": 200, "end_s": 300}]}
+]

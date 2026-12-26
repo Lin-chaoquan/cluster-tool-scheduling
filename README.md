@@ -4,6 +4,8 @@ ClusterToolScheduling · v0.1.0 · Python 3.12
 
 **[任务一 DES 正式交接与策略接入](docs/des-handover.md)**　从初始决策帧、条件采样到整批验收。
 
+**[v5 数据加载与设备检查](scenarios/README.md)**　[规则、官方 QA 和覆盖缺口](data/dataset/v5/README.md)。在根目录运行 `uv run --locked python -m scenarios.inspect_v5 --case train_000_joint --mode resume --wait-until 501`。全量数据仅保存在本地，只有仓库样本时追加 `--root tests/fixtures/v5`。
+
 **[代码审查顺序与建议断点](docs/task1-code-review.md)**　先跟踪第 40～45 秒 TMA 向 PM2 放片，再检查双槽并发、故障中断与强化学习适配器。
 
 **调度算法同学请先读[任务一调度算法交接手册](docs/task1-scheduler.md)**。手册包含接入示例、设备与晶圆状态、数值观测、13 个动作、决策时机及故障处理。
@@ -21,7 +23,8 @@ ClusterToolScheduling · v0.1.0 · Python 3.12
 ```mermaid
 flowchart TD
     S[场景生成] -.-> D[数据集]
-    D -.-> L[场景加载 make_env]
+    D --> V[V5Dataset]
+    V --> L[场景加载 make_env]
     C[设备配置] --> L
     B[批量评测 benchmark] --> R[run_simulation.py]
     R --> L
@@ -45,8 +48,8 @@ cluster-tool-scheduling/
 ├── environment/               原生观测、动作、日志和指标
 ├── rl_adapter/                特征编码、候选编号与条件掩码
 ├── evaluation/                场景加载和多策略评测
-├── scenarios/                 预留场景生成器
-├── data/                      预留 official、train、validation、test
+├── scenarios/                 v5 加载与设备检查
+├── data/                      dataset/v5 本地数据、清单与核查报告
 ├── algorithms/                预留策略实现
 │   ├── baselines/             基线规则
 │   ├── heuristics/            启发式调度
@@ -161,7 +164,7 @@ from simulator.wafer import Wafer, WaferQuality
 | [configs](configs/README.md)、[单体设备](simulator/devices/README.md) | 配置入口和设备职责 | 任务一 |
 | [tests](tests/README.md)、[设备测试](tests/devices/README.md) | 回归与验收 | 任务一 |
 | [visualization](visualization/README.md) | 设备界面、交互与甘特图 | 预留 |
-| [scenarios](scenarios/README.md)、[data](data/README.md) | 场景生成与数据划分 | 预留 |
+| [scenarios](scenarios/README.md)、[data](data/README.md) | v5 场景加载、数据划分与核查 | 任务一 |
 | [基线](algorithms/baselines/README.md)、[启发式](algorithms/heuristics/README.md) | 规则策略与组合调度 | 预留 |
 | [强化学习](algorithms/rl/README.md)、[网络](algorithms/rl/networks/README.md)、[PPO](algorithms/rl/ppo/README.md) | 模型与训练 | 预留 |
 | [evaluation](evaluation/README.md) | 任务一场景加载、策略隔离和批量评测 | 公共 |

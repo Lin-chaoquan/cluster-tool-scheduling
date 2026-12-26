@@ -1,4 +1,6 @@
-# 数据集管理 · 预留
+# 数据集管理
+
+当前任务一使用 [dataset/v5](dataset/v5/README.md)。原始 pool 和 events 各有三个划分，由 [V5Dataset](../scenarios/README.md) 按编号关联并转成以下格式。原始数组不能直接传给 `--scenario`。
 
 每个批次用版本 1 JSON 表示。参见[有效样本](../tests/fixtures/task1_mixed.json)和[场景加载器](../evaluation/scenario.py)。
 

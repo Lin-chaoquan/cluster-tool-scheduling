@@ -40,6 +40,8 @@ assert any(c["command"] == ("PICK", "LL-A") for c in info["candidates"]["TMA"])
 
 ## 2　状态与行号
 
+使用 [v5 批次](../scenarios/README.md) 时，下面字段和掩码不变。例如 `train_000_joint` 初始 F 为 `[[9,9,0],[10,10,0]]`。设备配置可在 `info["rules"]` 中核对，LL 的 switch_s 可为统一秒数、按压力变化或按腔的映射。LL 特征仍记录实际剩余切压时间。不要把样本编号、运行模式或预设故障表拼入模型输入。
+
 依据为方案 v0 第 2、4 节、[官方 QA 核对表](task1-qa-gap.md)和已确认的建模约定。当前编码适用于两道工序、9 台 PM、2 个专用双槽 LL、4 个独立 TBS 槽和 3 个执行器。配置可以互换两个 LL 的角色。非标准资源集合会明确报错，原生环境的拓扑配置能力保留。
 
 `adapter.observe()` 随时读取当前编码。行号从 0 开始，下标切片右端不含。返回普通 Python 字典、列表和元组，无需 PyTorch。特征向量内时间除以 `time_scale_s`，工程默认值 300。取 1 可直接查看秒数。所有带 `_s` 的字段、`info["time"]`、`info["dt"]` 和 `next_decision_at` 始终以秒为单位。归一化不截断超时负值。
