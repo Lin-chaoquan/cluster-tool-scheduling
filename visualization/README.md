@@ -1,7 +1,9 @@
-# 设备视图与回放 · 待实现
+# 任务一可视化工作台
 
-规划设备状态图、晶圆轨迹和甘特图。实时显示通过 `env.observe()` 获取状态，以 `get_log_size()` 保存游标并用 `get_logs(start)` 增量读取。reset 后清空游标。同刻事件保留原始顺序，通过 action_id 关联发令与交接。
+在仓库根目录运行 `uv run --locked python -m visualization`，访问 <http://127.0.0.1:8765/>。从“调度算法”选择并行启发式、FIFO 单片串行或 SPT 短工时优先。用可重复的 `--policy 模块:回调` 注册 Python 策略，用 `--onnx 文件路径` 注册候选打分模型。模型运行命令与特征定义见 [ONNX 协议](ONNX.md)。
 
-离线复核可先运行 `uv run --locked python -m tests.run_official_examples`。交互控制必须走[环境接口](../environment/README.md)，界面不得直接修改设备或显示未来故障。
+设备监控、手动故障、甘特图、Benchmark 和日志均通过[统一环境](../environment/README.md)读取现场或发令。切换算法会从第 0 秒重跑，保留已应用的配方工时，旧运行指标可在本页对比。详见[操作与验收](USAGE.md)。
+
+运行 `uv run --locked python -m unittest discover -s visualization -t . -v` 检查工作台。完整验证模型推理请加上 `--with onnxruntime --with onnx`。
 
 [项目总览](../README.md) · [协作流程](../CONTRIBUTING.md)

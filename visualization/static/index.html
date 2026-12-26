@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>晶圆调度仿真 · Cluster Tool</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="shell bar">
+      <div class="brand">
+        <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+          <defs><linearGradient id="brand" x2=".5" y2="1"><stop stop-color="#5098ff"/><stop offset="1" stop-color="#2453dc"/></linearGradient></defs>
+          <rect width="36" height="36" rx="10" fill="url(#brand)"/>
+          <g fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6.6 22.3 18 28.6l11.4-6.3" opacity=".65"/><path d="M6.6 17.6 18 24l11.4-6.4" opacity=".9"/>
+            <path d="M6.6 13 18 6.7 29.4 13 18 19.4Z" fill="#fff"/><circle cx="18" cy="13" r="2.5" fill="#3671eb" stroke="none"/>
+          </g>
+        </svg>
+        晶圆调度仿真
+      </div>
+      <nav aria-label="工作台视图">
+        <button data-tab="monitor"><i data-icon="layout"></i>设备监控</button>
+        <button data-tab="gantt"><i data-icon="gantt"></i>调度甘特图</button>
+        <button data-tab="benchmark"><i data-icon="chart"></i>Benchmark</button>
+        <button data-tab="events"><i data-icon="list"></i>事件日志</button>
+      </nav>
+      <div class="connection"><span id="connection">正在连接</span></div>
+      <div class="menu">
+        <button id="export" class="secondary" aria-expanded="false"><i data-icon="download"></i>导出<i data-icon="down"></i></button>
+        <div id="downloads" hidden>
+          <button data-file="svg">甘特图 SVG</button>
+          <button data-file="csv">事件日志 CSV</button>
+          <button data-file="history">晶圆履历 CSV</button>
+          <button data-file="json">运行报告 JSON</button>
+        </div>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="toolbar">
+      <div class="headline"><h1>设备监控</h1><span id="status"></span><span id="batch"></span></div>
+      <div id="strategyPicker" hidden>
+        <label for="strategy">调度算法</label>
+        <select id="strategy" disabled></select>
+        <button id="aboutStrategy" aria-label="查看调度算法说明与接入方法" title="算法说明与接入方法"><i data-icon="info"></i></button>
+      </div>
+      <div class="controls">
+        <button id="play" class="primary" disabled><i data-icon="play"></i>运行</button>
+        <button id="step" class="secondary" disabled title="推进至下一个事件"><i data-icon="step"></i>单步</button>
+        <button id="fast" class="secondary" disabled title="快进至批次结束"><i data-icon="fast"></i>快进</button>
+        <label class="select speed"><i data-icon="speed"></i>
+          <select id="speed" aria-label="仿真倍速">
+            <option value="1">1×</option><option value="2">2×</option><option value="5" selected>5×</option>
+            <option value="10">10×</option><option value="20">20×</option><option value="50">50×</option>
+          </select><i data-icon="down"></i>
+        </label>
+        <button id="reset" class="secondary" title="回到第 0 秒，清除手动故障" disabled><i data-icon="reset"></i>重置</button>
+      </div>
+    </section>
+    <div role="alert" id="warning" hidden></div>
+    <div role="alert" id="strategyError" hidden></div>
+    <div class="panel stats" id="stats"></div>
+    <section class="panel" id="monitor">
+      <div class="panel-head">
+        <h2>设备布局</h2>
+        <div id="legend" class="legend"></div>
+        <div class="tools">
+          <button id="minus" aria-label="缩小"><i data-icon="minus"></i></button>
+          <button id="fit" title="还原视图">100%</button>
+          <button id="plus" aria-label="放大"><i data-icon="plus"></i></button>
+          <button id="expand" title="全屏布局" aria-label="全屏布局"><i data-icon="expand"></i></button>
+        </div>
+      </div>
+      <div class="blueprint"><div id="drawing"></div></div>
+    </section>
+    <section class="panel" id="schedule">
+      <div class="panel-head">
+        <h2>调度甘特图</h2>
+        <div class="segments">
+          <button id="byDevice" class="active">按设备</button><button id="byWafer">按晶圆</button>
+        </div>
+        <div class="spacer"></div>
+        <select id="waferFilter" aria-label="筛选晶圆"></select>
+        <select id="range" aria-label="甘特图时间窗口">
+          <option value="0">全部时段</option><option value="120">近 120 秒</option>
+          <option value="300">近 300 秒</option><option value="600">近 600 秒</option>
+        </select>
+        <button id="viewChart" class="link">查看全图<i data-icon="arrow"></i></button>
+        <button id="saveChart" class="secondary" hidden><i data-icon="download"></i>导出 SVG</button>
+      </div>
+      <div id="chartKey" class="legend" hidden></div>
+      <div id="chart"></div>
+    </section>
+    <section id="benchmark" hidden>
+      <div class="panel">
+        <div class="panel-head"><h2>批次指标</h2><span id="origin"></span></div>
+        <div id="metrics"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>资源利用率</h2><span>PM 计入加工与 WLC 清洁，排除停机和待取</span></div>
+        <div id="util"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>评测对比</h2><span id="summary"></span><div class="spacer"></div>
+          <button id="clear" hidden>清空对比</button>
+          <button id="import" class="secondary"><i data-icon="upload"></i>导入 benchmark JSONL</button>
+          <input type="file" accept=".jsonl,.json,.txt" id="results" hidden>
+        </div>
+        <div id="comparison" class="scroll"></div>
+      </div>
+    </section>
+    <section id="events" class="panel" hidden>
+      <div class="panel-head">
+        <h2>事件日志</h2><span id="count"></span><div class="spacer"></div>
+        <input type="search" placeholder="设备、片号、动作号或事件" id="query" aria-label="搜索事件">
+        <button id="saveLog" class="secondary"><i data-icon="download"></i>导出 CSV</button>
+      </div>
+      <div id="logs" class="scroll"></div>
+      <div id="pager"><button id="prev">上一页</button><span></span><button id="next">下一页</button></div>
+    </section>
+  </main>
+  <div id="tip" role="tooltip" hidden></div>
+  <dialog id="strategyHelp" aria-labelledby="strategyTitle">
+    <div class="panel-head"><h2 id="strategyTitle">调度算法</h2><div class="spacer"></div><button class="close" aria-label="关闭"><i data-icon="close"></i></button></div>
+    <div class="guide">
+      <div id="strategyDetails"></div>
+      <p>切换后保留场景、配方工时和环境种子，从 0 秒开始，清除手动故障。已运行的批次会在 Benchmark 页保留指标，完整轨迹请在切换前导出。</p>
+      <h3>添加 ONNX 模型</h3>
+      <p id="modelStatus"></p>
+      <p>将可信的 .onnx 文件放入 models 目录，或启动时用 --onnx 指定，重启服务后在列表中选择。模型须接收 N × 272 的 float32 矩阵，每个候选输出一个分数。特征顺序见 visualization/ONNX.md。</p>
+      <code>uv run --locked --with onnxruntime python -m visualization</code>
+      <h3>添加 Python 策略</h3>
+      <p>启动时可重复使用 --policy 注册可信的调度回调，第一项为默认算法。</p>
+      <code>uv run --locked python -m visualization --policy my_policy:choose</code>
+    </div>
+  </dialog>
+  <dialog id="detail">
+    <div class="panel-head"><h2></h2><div class="spacer"></div><button class="close" aria-label="关闭"><i data-icon="close"></i></button></div>
+    <div id="deviceInfo"></div>
+    <div id="configuration">
+      <div class="row"><h3>加工时间</h3><span>单位为秒</span></div>
+      <form id="settings">
+        <div id="recipes"></div>
+        <p>应用后从第 0 秒重新仿真，清除手动故障。仅本页面生效。</p>
+        <div class="row">
+          <button type="button" id="restore" class="secondary">还原原始配方</button>
+          <button type="submit" class="primary">应用并重新开始</button>
+        </div>
+      </form>
+      <h3>故障控制</h3>
+      <p id="faultHint"></p><button id="fault"></button>
+    </div>
+    <div id="dialogError" role="alert"></div>
+  </dialog>
+  <dialog id="confirm">
+    <h2></h2><p></p>
+    <div class="row"><button class="secondary close">取消</button><button id="accept" class="primary">确定</button></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>
