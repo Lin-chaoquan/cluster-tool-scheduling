@@ -54,6 +54,22 @@ class LimitsTests(unittest.TestCase):
                 self.assertTrue(metrics["all_successful"])
                 self.assertLessEqual(result["lower_s"], metrics["makespan_s"])
 
+    def test_worked_examples_use_independent_constraints(self):
+        self.devices["FOUP"]["initial"]["capacity"] = 50
+        for n, first, last, arm, rate in ((25, 2252, 2202, 2537, 35.47),
+                                          (50, 3882, 4002, 4787, 37.60)):
+            result = estimate_limits({"single": SINGLE}, batch(n), self.devices)
+            self.assertEqual(result["pm_stages_s"], [first, last])
+            self.assertEqual(result["pm_s"], max(first, last))
+            self.assertEqual(result["arm_s"], arm)
+            self.assertEqual(round(result["batch_wph"], 2), rate)
+        # V2 的 25 片单配方算例，只有两个末道腔兼容。
+        row = [82, 0, 82, 82, 0, 0, 0, 168, 168]
+        result = estimate_limits({"single": row}, batch(25), self.devices)
+        self.assertEqual(result["pm_stages_s"][1], 3178)
+        self.assertEqual(result["lower_s"], 3178)
+        self.assertEqual(round(result["batch_wph"], 2), 28.32)
+
     def test_recipe_specific_demand_and_mixed_chambers(self):
         recipes = {"A": [180, 0, 0, 0] + [100] * 5, "B": [100] * 9}
         wafers = batch(8, "A") | {"X": ("B", 0), "Y": ("B", 0)}

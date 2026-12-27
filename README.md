@@ -57,6 +57,10 @@ uv run --locked python -m visualization --port 8766 --start 0
 uv run --locked python -m visualization --scenario tests/fixtures/task1_mixed.json --policy visualization.baselines:spt
 ```
 
+第一次计算 WPH 可从 [5 片算例](visualization/USAGE.md#5-片算例)开始。用同一份配方 JSON 和逐片加工记录，手算并行启发式的 15.38 WPH、单片串行 FIFO 的 5.14 WPH 和这批的理论上限 18.91 WPH。
+
+在 [Benchmark 的 50 片算例](http://127.0.0.1:8765/?wafer_count=50#benchmark) 查看机械臂、首道和末道的时间限制及 WPH 换算。点“并行启发式原理”，可调整第 305 秒的示例工时，观察优先级如何改变。详见[调度规则与计算过程](visualization/USAGE.md#并行启发式如何选择动作)及 [V2 数据集的 WPH 统计](docs/task1-pm-v2.md#如何计算数据集的-wph-上限)。
+
 ## 接入仿真与策略
 
 **[任务一 DES 正式交接与策略接入](docs/des-handover.md)**　从初始决策帧、条件采样到整批验收。

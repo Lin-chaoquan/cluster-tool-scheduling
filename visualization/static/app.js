@@ -49,10 +49,29 @@ function showSelection() {
   if(!s) return;
   $("strategy").value=s.id;
   $("strategy").title=s.description;
+  $("parallelNotes").hidden=$("parallelGuide").hidden=s.id!=="visualization.policy:choose";
   $("strategyDetails").innerHTML=`<strong>${esc(s.title)} · ${esc(s.kind)}</strong>
     <span>${esc(s.id)}</span><p>${esc(s.description)}</p>`;
 }
-$("aboutStrategy").onclick=()=>{pause();$("strategyHelp").showModal();};
+function showPriorityExample() {
+  // 以 305 秒的三个来源为例，只调整 PM3 剩余工时，不读取或修改运行中的设备。
+  const seconds=$("pmRemaining").valueAsNumber, score=seconds-30;
+  $("pmSeconds").textContent=seconds+" 秒";
+  $("pmScore").textContent=`${seconds} − 30 = ${score}`;
+  const winner=score<=0?0:2;
+  [...$("scoreOptions").children].forEach((el,i)=>el.classList.toggle("chosen",i===winner));
+  $("scoreChoice").textContent=score<0?"先转向 PM3。它的分数最低，等加工结束后再取片。":
+    score===0?"先转向 PM3。它和 LL-A 同为 0 分，加工腔优先。":
+    "先转向 LL-A。进片锁腔已经就绪，两个加工腔都还要等超过 30 秒。";
+}
+$("pmRemaining").oninput=showPriorityExample;
+$("resetScore").onclick=()=>{$("pmRemaining").value="20";showPriorityExample();};
+showPriorityExample();
+$("parallelGuide").onclick=$("aboutStrategy").onclick=()=>{
+  pause();
+  $("strategyHelp").showModal();
+  $("strategyHelp").scrollTop=0;
+};
 $("strategy").onchange=async()=>{
   if(!$("strategy").value) {
     $("strategy").value=f.policy;

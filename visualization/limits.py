@@ -112,7 +112,7 @@ def _calculate(rows, buf_in, buf_out, single_recipe):
     if single_recipe and (buf_in, buf_out) == (50, 2):
         feasible = _VERIFIED.get(best, {}).get(n)
     bottleneck = ("TMA 搬运", "首道 PM", "末道 PM")[[arm, *pm].index(lower)]
-    return dict(available=True, lower_s=lower, arm_s=arm, pm_s=max(pm),
+    return dict(available=True, lower_s=lower, arm_s=arm, pm_s=max(pm), pm_stages_s=pm,
                 steady_wph=steady, batch_wph=3600 * n / lower,
                 feasible_s=feasible, optimal=feasible == lower, bottleneck=bottleneck)
 

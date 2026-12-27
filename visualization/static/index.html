@@ -113,7 +113,10 @@
     </section>
     <section id="benchmark" hidden>
       <div class="panel">
-        <div class="panel-head"><h2>性能上限</h2><span id="limitLabel"></span></div>
+        <div class="panel-head"><h2>性能上限</h2><span id="limitLabel"></span>
+          <div class="spacer"></div>
+          <button type="button" id="parallelGuide" class="secondary" hidden><i data-icon="info"></i>并行启发式原理</button>
+        </div>
         <div id="limitPlot">
           <div class="limit-bars">
             <div class="limit-bar limit-source">
@@ -126,11 +129,47 @@
           </div>
           <div class="limit-values" id="limitValues"></div>
         </div>
-        <details id="limitNotes">
-          <summary>计算依据与适用条件</summary>
-          <p id="limitMath"></p>
-          <p>整批用时计至全批良品回盒且必要清洁结束。TMA 每片需搬运三次，同一加工腔两次开工至少相隔加工工时加 60 秒。计算还考虑首片启动与尾片退出。实际调度时，多台设备可能需要互相等待。</p>
-          <p>批次上限 = 3,600 × 总片数 ÷ 理论最短用时。稳态上限按固定配比连续生产估算，不计启停。多用的时间占理论最短用时的百分比，表示本次比理论值慢多少。实际能节省多少时间，需要对比两次完整仿真。</p>
+        <details class="calc" id="limitNotes" open>
+          <summary>本批算例 · 从设备用时算出吞吐上限</summary>
+          <div class="calc-steps">
+            <div><b>1　找出最慢的一环</b><strong id="limitMath"></strong>
+              <p id="limitReason"></p></div>
+            <div><b>2　换算成每小时良品数</b><strong id="limitRate"></strong>
+              <p id="rateReason"></p></div>
+          </div>
+          <p>同一加工腔下次开工前，要取片 5 秒、清洁 50 秒、再放片 5 秒。机械臂 TMA 每片搬运 3 次，连续两次起取至少相隔 30 秒。连续生产时，单看 TMA 每小时最多搬完 3600 ÷ (3 × 30) = 40 片。加工腔或缓冲槽也可能限制产量。</p>
+          <p>批次从空机开始，算到全部良品回盒且必要清洁结束。稳态忽略起步和收尾。两项上限都按无故障估算，实际排队和设备冲突可能让工期更长。</p>
+        </details>
+        <details class="calc" id="standardExample">
+          <summary>默认 50 片 · 为什么至少需要 4787 秒？</summary>
+          <p><b>只看一片。</b>首道加工 200 秒，末道 300 秒。再加进退片和两次切压 40 秒、五次搬运 100 秒、两次缓冲 52 秒，即使完全不排队，最快也要 692 秒。</p>
+          <p><b>看加工腔。</b>4 个首道腔分 50 片，至少有一个要做 13 片。5 个末道腔至少有一个要做 10 片。最后一轮有多个腔共用机械臂，取放要错开，本例两道都要多计至少 70 秒。</p>
+          <div class="calc-steps">
+            <div><b>首道每轮至少 200 + 60 秒</b><strong>692 + 12 × 260 + 70 = 3882 秒</strong></div>
+            <div><b>末道每轮至少 300 + 60 秒</b><strong>692 + 9 × 360 + 70 = 4002 秒</strong></div>
+          </div>
+          <p><b>看机械臂。</b>最后一片从进向缓冲槽开始取出时，至少已经过 4410 秒。它还要搬运 3 次、加工 300 秒、缓冲 2 秒、回气并退片 15 秒。因此整批至少要 4410 + 377 = <b>4787 秒</b>。这项限制最强，得到 180000 ÷ 4787 ≈ <b>37.60 WPH</b>。</p>
+          <p><b>4410 秒怎么算？</b>第 5 次首道出腔必须复用加工腔，最早在第 505 秒。此前也来不及从出向缓冲槽取片。此时 TMA 最多已开始 8 次进腔和 4 次出腔，第 13 次搬运最早在第 505 秒开始。</p>
+          <p>到最后一次从进向缓冲槽取片时，TMA 已做完 100 次首道进出腔。末道最多留 4 片，出向缓冲槽最多留 2 片，加上正取出的 1 片，至少已有 43 片被 TMA 从出向槽取走。因此第 143 次搬运至少已完成取片，最早为 505 + (143 − 13) × 30 + 5 = 4410 秒。</p>
+        </details>
+        <details class="calc" id="datasetLimits">
+          <summary>数据集算例 · 普通和 PM 故障场景的 WPH 上限</summary>
+          <p>下表为完整 V2 包的离线结果，每批先算 3600 × 片数 ÷ 理论最短秒数，再对各批等权平均。每对含同一生产输入的普通版和 PM 故障版。表格不随当前筛选或仿真进度改变。</p>
+          <div class="scroll">
+            <table aria-label="完整 V2 按批等权平均的吞吐上限">
+              <thead><tr><th>划分</th><th>配对批数</th><th>普通 WPH</th><th>PM 故障 WPH</th></tr></thead>
+              <tbody>
+                <tr><td>训练集</td><td>4,096</td><td>34.82</td><td>34.46</td></tr>
+                <tr><td>验证集</td><td>512</td><td>32.36</td><td>31.88</td></tr>
+                <tr><td>测试集</td><td>512</td><td>32.51</td><td>31.96</td></tr>
+                <tr><td>压力集</td><td>512</td><td>32.98</td><td>32.38</td></tr>
+                <tr><td>全部</td><td>5,632</td><td>34.22</td><td>33.81</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p><b>故障怎样影响上限？</b>离线计算允许预先避开停机窗口，清洁中断后补足剩余时间。其他腔可以同时加工，因此只在停机推迟了整批最早完工时，才降低上限。共有 1,328 对出现这种变化。在线策略看不到未来故障。</p>
+          <p><b>以其中一批 25 片为例。</b>普通版至少用 3178 秒，吞吐上限为 90000 ÷ 3178 ≈ 28.32 WPH。考虑停机后，末道加工把最少用时推至 3406 秒，上限降到 26.42 WPH。实际发生的中断、退片和重投还可能进一步拉长工期。</p>
+          <p>如需估算逐批连续跑完整个数据集的产量，可用 3600 × 总片数 ÷ 各批最少用时之和。这种算法下，普通版为 33.00 WPH，故障版为 32.54 WPH。</p>
         </details>
       </div>
       <div class="panel">
@@ -224,6 +263,31 @@
     <div class="panel-head"><h2 id="strategyTitle">调度算法</h2><div class="spacer"></div><button class="close" aria-label="关闭"><i data-icon="close"></i></button></div>
     <div class="guide">
       <div id="strategyDetails"></div>
+      <section id="parallelNotes" hidden>
+        <h3>哪些动作可以同时做？</h3>
+        <p>每次设备状态变化后，依次为进退片机械手 EFEM 和传送机械臂 TMA、TMB 选动作，排除端口冲突，再同时发令。默认 50 片第 395 秒，TMA 从进片锁腔取 W05，同时 TMB 从缓冲槽取 W03。</p>
+        <h3>先控制投片，再决定去哪里取片</h3>
+        <p>EFEM 优先退片，其次重投，最后才投新片。投片要求在制片数 W 小于该配方末道健康兼容腔数 H，忙碌的健康腔也计入 H。新片还要求首道有健康兼容腔。</p>
+        <p>空手机械臂给候选来源打分，分数越小越优先。加工中的腔用剩余秒数减 30，已完工的腔用负的等待秒数再减 30。缓冲槽和进片锁腔用还要等多久才能取片。同分时依次优先加工腔、出向缓冲槽、进片来源。</p>
+        <div class="priority-demo">
+          <b>试算 · 默认 50 片第 305 秒的 TMA</b>
+          <label for="pmRemaining">PM3 剩余加工时间 <output id="pmSeconds" for="pmRemaining"></output></label>
+          <input type="range" id="pmRemaining" min="1" max="60" step="1" value="20">
+          <div id="scoreOptions">
+            <div>PM3<strong id="pmScore"></strong></div>
+            <div>PM4<strong>60 − 30 = 30</strong></div>
+            <div>进片锁腔 LL-A<strong>已就绪 = 0</strong></div>
+          </div>
+          <p id="scoreChoice" role="status"></p>
+          <button class="secondary" id="resetScore" type="button">恢复实测值 20 秒</button>
+          <small>拖动只改变算例，不影响仿真。</small>
+        </div>
+        <p>提前量 30 秒来自取片 5、转向 10、放片 5、再次对准 10。提前转向能减少完工后等待。目标暂时没有合法动作时，机械臂会优先等待。驻留上限另行检查，取片完成才解除驻留。</p>
+        <h3>持片时怎样选腔？</h3>
+        <p>能放先放。需要转向工艺腔时，从合法、空闲、健康且兼容的候选中，按“已正常回盒片数 ÷ 候选数”的余数选取，编号从 0 开始。例如已回盒 5 片、候选有 3 个，余数 2 对应第 3 个。</p>
+        <h3>这条规则能跑多快？</h3>
+        <p>在默认无故障配方下，这条投片规则把在制量限制为 5 片。每片从进片到回盒至少要 692 秒，所以这条规则最多达到 5 × 3600 ÷ 692 ≈ 26.01 WPH。默认 50 片实测 8160 秒，约 22.06 WPH。它只用当前可见状态做局部选择，无法保证全局最优或所有批次都无损完工。</p>
+      </section>
       <p>切换后保留场景、配方工时和环境种子，从 0 秒开始，清除手动故障。已运行的批次会在 Benchmark 页保留指标，完整轨迹请在切换前导出。</p>
       <h3>添加 ONNX 模型</h3>
       <p id="modelStatus"></p>

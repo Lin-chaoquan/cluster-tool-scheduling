@@ -16,6 +16,26 @@ def single_wafer():
 
 
 class SessionTests(unittest.TestCase):
+    def test_parallel_rule_worked_example(self):
+        demo = Session(wafer_count=50)
+        demo.advance(305, limit=1000)
+        obs = demo.obs
+        for name, seconds in (("PM3", 20), ("PM4", 60), ("LL-A", 0)):
+            index = 2 if name == "LL-A" else 7
+            self.assertAlmostEqual(obs["resources"][name][index] * obs["time_scale_s"], seconds)
+        demo.advance(limit=10000)
+        frame = demo.frame()
+        events = [(e["time"], e["actuator_id"], e["event"], e["target"]) for e in frame["logs"]
+                  if "actuator_id" in e and e["time"] in (305, 325, 395)]
+        self.assertIn((305, "TMA", "ROTATE", "PM3"), events)
+        self.assertIn((325, "TMA", "PICK", "PM3"), events)
+        self.assertIn((395, "TMA", "PICK", "LL-A"), events)
+        self.assertIn((395, "TMB", "PICK", "TBS-A.IN"), events)
+        self.assertTrue(frame["metrics"]["all_successful"])
+        self.assertEqual(frame["metrics"]["residence_violation_count"], 0)
+        self.assertEqual(frame["metrics"]["makespan_s"], 8160)
+        self.assertEqual(round(frame["metrics"]["wph"], 2), 22.06)
+
     def test_limits_are_per_batch_and_gap_requires_complete_good_batch(self):
         session = Session()
         baseline = session.frame()["limits"]

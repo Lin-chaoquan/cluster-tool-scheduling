@@ -156,7 +156,7 @@ function updateLimitHelp({limits:l,metrics:m}) {
   const html=`<strong>${title}</strong>
     <p>FIFO 决定先做哪一片。理论值只看这批晶圆的工序和设备能力，换调度算法不会改变它。</p>
     ${l.available?`<div><span>按 TMA 估算 <b>${num(l.arm_s)} 秒</b></span><span>按加工腔估算 <b>${num(l.pm_s)} 秒</b></span></div>
-      <p>每片要由 TMA 搬运三次，加工腔每做完一片都要清洁。不同设备可以同时工作，但整批完工要满足两项限制，所以取较长的时间。</p>
+      <p>不同设备可以同时工作，整批要满足所有限制，所以取最长时间。每小时有 3600 秒，本批上限为 3600 × ${m.total} ÷ ${num(l.lower_s)} ≈ ${l.batch_wph.toFixed(2)} WPH。</p>
       <p>${result}</p>`:`<p>${esc(l.reason)}</p>`}
     ${l.observed_fault && l.available?"<p>本次已发生故障，仅保留无故障参考。</p>":""}`;
   if(limitHelp.innerHTML!==html) limitHelp.innerHTML=html;
@@ -209,7 +209,14 @@ function limitsPanel(f) {
       <div>稳态吞吐上限<strong>${l.steady_wph.toFixed(2)}</strong>WPH</div>
       <div>比理论值多用<strong>${valid?pct(l.gap):"—"}</strong>${valid?num(m.makespan_s-l.lower_s)+" 秒":reason}</div>
     `;
-  $("limitMath").textContent=`按 TMA 搬运限制，整批至少需要 ${num(l.arm_s)} 秒。按加工腔限制，整批至少需要 ${num(l.pm_s)} 秒。两个条件都要满足，所以取较长的 ${num(l.lower_s)} 秒。`;
+  const stages=l.pm_stages_s;
+  const terms=stages?[l.arm_s,...stages]:[l.arm_s,l.pm_s];
+  $("limitMath").textContent=`最大值 (${terms.map(num).join("，")}) = ${num(l.lower_s)} 秒`;
+  $("limitReason").textContent=`依次按 ${stages?"TMA 搬运、首道加工腔、末道加工腔":"TMA 搬运、加工腔"}估算整批用时。各设备能并行工作，所以取最大值。限制本批的是${l.bottleneck}。`;
+  $("limitRate").textContent=`3600 × ${m.total} ÷ ${num(l.lower_s)} ≈ ${l.batch_wph.toFixed(2)} WPH`;
+  $("rateReason").textContent=`一小时有 3600 秒。${l.feasible_s!=null?
+    `已有定时方案用 ${num(l.feasible_s)} 秒完成，折合 ${(3600*m.total/l.feasible_s).toFixed(2)} WPH。`:
+    "本批尚无同条件的已验证方案，理论值不保证可达。"}`;
 }
 
 function benchmark() {
