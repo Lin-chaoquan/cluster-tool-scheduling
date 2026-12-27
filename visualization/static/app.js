@@ -162,6 +162,7 @@ async function send(op,data={}) {
   if(op==="policy" && part.policy!==f.policy) rememberRun(f);
   if(!reset) part.logs=f.logs.concat(part.logs);
   f={...f,...part};
+  if(op==="open") $("waferCount").value=part.wafer_count??f.metrics.total;
   if(reset) {
     showSelection();
     f.policy_title=strategies.find(s=>s.id===f.policy)?.title || f.policy;
@@ -352,7 +353,22 @@ document.addEventListener("click",e=>{
     $("export").setAttribute("aria-expanded","false");
   }
 });
+$("customBatch").onsubmit=()=>{
+  // 数字输入框也可输入 5e1 等写法。新标签页只传十进制片数。
+  $("waferCount").value=$("waferCount").valueAsNumber;
+};
+function openInitial() {
+  const params=new URLSearchParams(location.search), sample=params.get("sample");
+  if(!params.has("wafer_count")) return request("open",sample===null?{}:{sample,pm:params.get("pm")==="1"});
+  const values=params.getAll("wafer_count"), n=Number(values[0]);
+  if(sample!==null || params.has("pm")) {
+    $("strategyError").textContent="样本按原始片数仿真。请移除网址中的 wafer_count，或单独新开默认配方批次。";
+  } else if(values.length!==1 || !/^[0-9]+$/.test(values[0]) || n<1 || n>50) {
+    $("strategyError").textContent="wafer_count 请填写一个 1 至 50 之间的整数。";
+  } else return request("open",{wafer_count:n});
+  $("strategyError").hidden=false;
+  $("connection").textContent="未启动仿真";
+}
 showTabFromURL();
-const params=new URLSearchParams(location.search),sample=params.get("sample");
-request("open",sample===null?{}:{sample,pm:params.get("pm")==="1"});
+openInitial();
 requestAnimationFrame(tick);

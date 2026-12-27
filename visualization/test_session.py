@@ -61,6 +61,24 @@ class SessionTests(unittest.TestCase):
         self.assertNotEqual(fresh["session"], live["session"])
         self.assertEqual(dashboard.request(dict(op="read", session=live["session"]))["time"], 80)
 
+    def test_custom_sessions_have_own_inventory_time_and_limits(self):
+        board = Dashboard(Session, start=80, seed=11)
+        live = board.request(dict(op="open"))
+        custom = board.request(dict(op="open", wafer_count=50))
+        self.assertEqual((custom["time"], custom["seed"], custom["wafer_count"]), (0, 11, 50))
+        self.assertEqual((custom["metrics"]["total"], len(custom["wafers"])), (50, 50))
+        self.assertEqual(custom["limits"]["feasible_s"], 5130)
+        key = custom["session"]
+        board.request(dict(op="step", session=key))
+        restored = board.request(dict(op="reset", session=key))
+        self.assertEqual(restored["wafers"], custom["wafers"])
+        old = board.request(dict(op="read", session=live["session"]))
+        self.assertEqual((old["time"], old["metrics"]["total"]), (80, 25))
+        for fields in (dict(wafer_count=51), dict(wafer_count=True), dict(wafer_count=None),
+                       dict(wafer_count=2, pm=True), dict(wafer_count=1, sample="train_0000_control")):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                board.request(dict(op="open", **fields))
+
     def test_paired_pm_preview_and_frames_expose_only_observed_events(self):
         sample = dict(id="train_0000_control", scenario=dict(single_wafer(), faults=[]),
                       config="configs/device_models.json")

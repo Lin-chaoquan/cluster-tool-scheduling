@@ -25,6 +25,13 @@
 - **直接调用**　先 `from AMEC.common.paths import use_des` 并执行 `use_des()`，再从 `scenarios.amec` 导入 `AMECDataset`。`ds = AMECDataset("exp/datasets/task1_v2")`，`ds.ids("train")` 取编号，`ds.make_env("train_0027_vary_pm")` 建独立环境。`TrainingEnv(dataset=ds)` 只用 train。用 `TrainingEnv(starts="exp/datasets/task1_v2_starts/recovery")` 和 `training_episode(t, obs, info)` 接管，禁止再次 reset。完整示例及打包步骤见 [AMEC 接入](docs/task1-amec.md)。
 - **回归**　回到 DES 根目录运行 `uv run --locked python -m unittest tests.test_amec tests.test_amec_demos tests.test_amec_episode tests.test_start_index tests.test_evaluation -v` 后跑全量测试。不要把 AMEC、Torch、模型或数据目录加进本项目依赖与版本控制。路径中 `_pm`、未来计划和示范标签只用于离线管理，不得传入在线策略。
 
+## 任务一按片数选批
+
+- 从 DES 根目录运行 `uv run --locked python run_simulation.py --wafer-count 50`。无场景时 `make_env(wafer_count=N)` 用默认配方新建 1～50 片，仅默认设备按 25/50 自动匹配容量。已有 `--scenario` 只做片数核对。原始文件、设备参数、配方和故障表不因筛选而改写。
+- AMEC 子模块内用 `python run_simulation.py --dataset ../../exp/datasets/task1_v2 --split train --wafer-count 50 --seed 0`，同种子追加 `--pm-faults` 可对照同批故障版。工作台用 `python -m visualization --dataset ../../exp/datasets/task1_v2 --wafer-count 50`，或在 DES 增量包上用 `--pm-v2 --wafer-count 50`。首页新建默认批次，“数据集”页预填片数，选择真实样本另开仿真。
+- `DatasetCatalog.ids(split, wafer_count=N)`、`AMECDataset.ids(split, wafer_count=N, pm_faults=False)` 按原片数筛选。`TrainingEnv(dataset=ds, wafer_count=N)` 只采 train。`TrainingEnv(starts=目录, wafer_count=N)` 用 `reset(mode="random")` 按原批总数筛接管记录。无匹配时编号查询返回空元组，训练拒绝启动。禁止通过截断、复制晶圆或跨划分补齐。50 片仅 train 有，四划分对照可用 25 片。
+- AMEC 原生训练用[片数子集导出](docs/task1-amec.md#按片数选择训练数据)及 `--no-online-scenarios`。仅筛 train，完整保留 validation/test/stress，避免移动评测目标。改动先跑 `uv run --locked python -m unittest tests.test_wafer_selection tests.test_amec tests.test_amec_catalog tests.test_evaluation tests.test_run_simulation tests.test_rl_parity -v` 及工作台测试。
+
 ## 任务一可视化工作台
 
 在仓库根目录用 Python 3.12 运行 `uv sync --locked`，再运行 `uv run --locked python -m visualization`。终端保持运行，浏览器打开 <http://127.0.0.1:8765/>，用 Ctrl+C 停服务。默认演示 25 片，停在 980 秒。加 `--start 0` 从空机开始，端口占用时用 `--port 8766` 并改访问相同端口。

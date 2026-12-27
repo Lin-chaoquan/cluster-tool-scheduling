@@ -10,8 +10,9 @@ import secrets
 from threading import Lock
 from urllib.parse import urlsplit
 
-from evaluation.scenario import unique_object
-from simulator.config import DEFAULT_CONFIG
+from evaluation.scenario import validate_wafer_count
+from scenarios.amec import AMECDataset
+from scenarios.amec_catalog import AMECCatalog
 from scenarios.catalog import DEFAULT_ROOT, EXTRA_V2_ROOT, PM_ROOT, PM_V2_ROOT, DatasetCatalog
 from .onnx_policy import runtime_available
 from .session import Session
@@ -25,12 +26,13 @@ FILES = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css
 
 class Dashboard:
     def __init__(self, factory, *, start=0, label="默认批次", policy=DEMO, strategies=None,
-                 catalog=None, pm_catalog=None, seed=0):
+                 catalog=None, pm_catalog=None, seed=0, wafer_count=None, custom_config=None):
         self.factory = factory
         self.start, self.label, self.default_policy = start, label, policy
         self.strategies = build_strategies() if strategies is None else strategies
         self.catalog = DatasetCatalog() if catalog is None else catalog
         self.pm_catalog = pm_catalog
+        self.wafer_count, self.custom_config = wafer_count, custom_config
         self.seed = seed
         self.sessions = {}
         self.lock = Lock()
@@ -42,6 +44,8 @@ class Dashboard:
         cursor = body.get("cursor", 0)
         if op == "dataset":
             data = self.catalog.summary()
+            if self.wafer_count is not None:
+                data["default_wafer_count"] = self.wafer_count
             if self.pm_catalog is not None:
                 data["pm_available"] = True
             return data
@@ -49,7 +53,13 @@ class Dashboard:
             return self.catalog.detail(body.get("id"))
         if op == "open":
             key = secrets.token_urlsafe(24)
-            if "sample" in body:
+            if "wafer_count" in body:
+                if "sample" in body or "pm" in body:
+                    raise ValueError("自定义批次不能同时指定数据样本或 PM 故障版")
+                count = validate_wafer_count(body["wafer_count"])
+                session = Session(config=self.custom_config, wafer_count=count, seed=self.seed)
+                label, start = f"自定义批次 · {count} 片", 0
+            elif "sample" in body:
                 # 只接受清单编号。输入 JSON 和配置路径均不由浏览器指定。
                 sample = self.catalog.detail(body["sample"])
                 if body.get("pm") is True:
@@ -64,9 +74,12 @@ class Dashboard:
                             list(case["batch"].items()) != list(sample["scenario"]["batch"].items())):
                         raise ValueError("PM 场景与所选生产输入不匹配")
                     sample = paired
-                config = Path(__file__).resolve().parents[1] / sample["config"]
-                if not config.is_file():
-                    raise ValueError("缺少配套的 V5.3 设备配置，请先在仓库根目录解压交接包")
+                if isinstance(self.catalog, AMECCatalog):
+                    config = self.catalog.device(body["sample"])
+                else:
+                    config = Path(__file__).resolve().parents[1] / sample["config"]
+                    if not config.is_file():
+                        raise ValueError("缺少配套的 V5.3 设备配置，请先在仓库根目录解压交接包")
                 session = Session(sample["scenario"], config=config, seed=self.seed)
                 label, start = sample["id"], 0
             else:
@@ -81,6 +94,7 @@ class Dashboard:
                     self.sessions.pop(next(iter(self.sessions)))
                 self.sessions[key] = (session, Lock())
             return dict(session.frame(), session=key, label=label, seed=session.seed,
+                        wafer_count=len(session.case["batch"]),
                         strategies=[s.describe(k) for k, s in self.strategies.items()],
                         onnx_available=runtime_available())
         key = body.get("session")
@@ -172,11 +186,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--scenario", type=Path, help="任务一版本 1 场景文件")
-    parser.add_argument("--dataset", type=Path,
-                        help="只读增量数据目录，含 manifest.csv 和各划分子目录")
+    parser.add_argument("--dataset", type=Path, help="只读增量包目录或 AMEC 独立 JSON 场景目录")
     parser.add_argument("--pm-dataset", type=Path, help="与增量场景同编号的独立 PM 故障包")
     parser.add_argument("--pm-v2", action="store_true", help="使用 V2 四划分增量包和配对的单、双 PM 故障包")
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--wafer-count", type=int, help="自定义 1 至 50 片，同时预填数据集筛选。指定场景时只核对片数")
     parser.add_argument("--policy", action="append", default=[], help="可信模块:回调，可重复，首个为默认策略")
     parser.add_argument("--onnx", action="append", default=[], type=Path, help="注册本地 ONNX 候选打分模型，可重复")
     parser.add_argument("--start", type=float, help="从第几秒开始展示，0 为初始帧")
@@ -193,27 +207,34 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
     policy = args.policy[0] if args.policy else DEMO
-    case = None
-    if args.scenario:
-        case = json.loads(args.scenario.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_object)
-        if not isinstance(case, dict):
-            parser.error("场景须为 JSON 对象")
-    demo = not args.scenario and args.config == DEFAULT_CONFIG and policy == DEMO
+    demo = not args.scenario and args.config is None and args.wafer_count is None and policy == DEMO
     start = args.start if args.start is not None else (980 if demo else 0)
     if not isfinite(start) or start < 0:
         parser.error("展示起点应为非负的有限秒数")
-    factory = partial(Session, case, config=args.config, seed=args.seed)
-    factory()  # 在监听端口之前校验配置和场景
+    factory = partial(Session, args.scenario, config=args.config, seed=args.seed, wafer_count=args.wafer_count)
+    try:
+        factory()  # 在监听端口之前校验配置和场景
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     label = args.scenario.stem if args.scenario else "默认批次"
-    pm_root = args.pm_dataset or PM_ROOT
+    if not args.scenario and args.wafer_count is not None:
+        label = f"自定义批次 · {args.wafer_count} 片"
     pm_catalog = None
-    if args.pm_dataset is not None or (args.dataset == DEFAULT_ROOT and (pm_root / "manifest.csv").is_file()):
-        pm_catalog = DatasetCatalog(pm_root, pm_faults=True)
-        if not pm_catalog.summary()["available"]:
-            parser.error("无法读取 PM 故障包清单，请检查 --pm-dataset")
+    if AMECDataset.has_manifest(args.dataset):
+        if args.pm_dataset is not None:
+            parser.error("AMEC 独立包已包含 PM 配对，不能同时指定 --pm-dataset")
+        catalog = AMECCatalog(args.dataset)
+        pm_catalog = AMECCatalog(catalog.dataset, pm_faults=True)
+    else:
+        catalog = DatasetCatalog(args.dataset)
+        if args.pm_dataset is not None or (args.dataset == DEFAULT_ROOT and (PM_ROOT / "manifest.csv").is_file()):
+            pm_catalog = DatasetCatalog(args.pm_dataset or PM_ROOT, pm_faults=True)
+            if not pm_catalog.summary()["available"]:
+                parser.error("无法读取 PM 故障包清单，请检查 --pm-dataset")
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.dashboard = Dashboard(factory, start=start, label=label, policy=policy, strategies=strategies,
-                                     catalog=DatasetCatalog(args.dataset), pm_catalog=pm_catalog, seed=args.seed)
+                                     catalog=catalog, pm_catalog=pm_catalog, seed=args.seed,
+                                     wafer_count=args.wafer_count, custom_config=args.config)
         print(f"晶圆调度仿真   http://127.0.0.1:{server.server_port}/   Ctrl+C 停止服务", flush=True)
         try:
             server.serve_forever()

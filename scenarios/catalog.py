@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from threading import Lock
 
-from evaluation.scenario import unique_object
+from evaluation.scenario import unique_object, validate_wafer_count
 
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1] / "outputs/v53_study/extra"
@@ -165,9 +165,19 @@ class DatasetCatalog:
             return dict(available=False, reason=str(exc), rows=[])
         return dict(available=True, rows=[row.copy() for row in rows.values()])
 
-    def train_ids(self):
+    def ids(self, split, *, wafer_count=None):
+        """按清单顺序返回指定划分、整批片数的编号，无匹配时返回空元组。"""
+        if not isinstance(split, str) or split not in _TAGS:
+            raise ValueError("划分须为 train、validation、test 或 stress")
+        if wafer_count is not None:
+            validate_wafer_count(wafer_count)
+        return tuple(k for k, row in self._index().items()
+                     if row["split"] == split and
+                     (wafer_count is None or row["total_wafers"] == wafer_count))
+
+    def train_ids(self, *, wafer_count=None):
         """仅返回训练编号，抽样不使用故障时刻、目标或调度结果。"""
-        return tuple(k for k, row in self._index().items() if row["split"] == "train")
+        return self.ids("train", wafer_count=wafer_count)
 
     def verified_bytes(self, case_id):
         """按清单校验原始文件，供 JSON 加载和独立包导出共用。"""

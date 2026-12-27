@@ -3,11 +3,11 @@ from copy import deepcopy
 from math import isfinite
 
 from environment.event_text import event_detail
-from evaluation.scenario import make_env
+from evaluation.scenario import make_env, resolve_scenario
 from rl_adapter import RLAdapter
 from rl_adapter.schema import PM_IDS
 from run_simulation import advance_fragment
-from simulator.config import DEFAULT_CONFIG, load_config
+from simulator.config import load_config
 from simulator.events import EventKind
 from simulator.timing import add_seconds
 
@@ -25,7 +25,8 @@ def _seconds(value):
 class Session:
     """每个页面独立持有场景副本、适配器、手动故障和日志游标。"""
 
-    def __init__(self, scenario=None, *, config=DEFAULT_CONFIG, policy=choose, seed=0):
+    def __init__(self, scenario=None, *, config=None, policy=choose, seed=0, wafer_count=None):
+        scenario, config = resolve_scenario(scenario, config=config, wafer_count=wafer_count)
         self.config, self.policy, self.seed = config, policy, seed
         self.policy_id = f"{policy.__module__}:{getattr(policy, '__name__', type(policy).__name__)}"
         if scenario is None:

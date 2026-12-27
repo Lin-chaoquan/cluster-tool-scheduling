@@ -76,6 +76,13 @@
     <section class="panel" id="monitor">
       <div class="panel-head">
         <h2>设备布局</h2>
+        <form id="customBatch" action="/" method="get" target="_blank" rel="noopener">
+          <label for="waferCount">默认配方</label>
+          <input id="waferCount" name="wafer_count" type="number" inputmode="numeric" min="1" max="50" step="1"
+                 required value="25" aria-label="新批次晶圆片数，1 至 50 片">
+          片
+          <button id="openBatch" type="submit" class="secondary" title="在新标签页用默认配方从 0 秒开始，不更改本页场景">新开仿真 ↗</button>
+        </form>
         <div id="legend" class="legend"></div>
         <div class="tools">
           <button id="minus" aria-label="缩小"><i data-icon="minus"></i></button>
@@ -170,10 +177,14 @@
             <div class="panel-head ds-tools">
               <input id="dsQuery" type="search" placeholder="搜索来源或编号" aria-label="搜索来源或场景编号">
               <select id="dsType" aria-label="按扩充方式筛选"></select>
+              <label class="ds-size">片数
+                <input id="dsWafers" type="number" inputmode="numeric" min="1" max="50" step="1" placeholder="全部"
+                       title="按每批实际晶圆片数精确筛选，留空显示全部片数">
+              </label>
               <button id="dsExport" class="secondary" title="导出当前筛选结果"><i data-icon="download"></i>清单 CSV</button>
             </div>
             <div class="scroll" id="dsTable"></div>
-            <div id="dsPager"><span id="dsCount"></span><div class="spacer"></div>
+            <div id="dsPager"><span id="dsCount" role="status"></span><div class="spacer"></div>
               <button id="dsPrev">上一页</button><span id="dsPage"></span><button id="dsNext">下一页</button>
             </div>
           </section>

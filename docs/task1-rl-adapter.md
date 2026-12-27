@@ -40,6 +40,8 @@ assert any(c["command"] == ("PICK", "LL-A") for c in info["candidates"]["TMA"])
 
 ### 选择训练起点
 
+`TrainingEnv(dataset=ds, wafer_count=50)` 在原始 50 片的训练批次中随机抽样，指定场景时核对片数。`TrainingEnv(starts=目录, wafer_count=50)` 用 `reset(mode="random")` 筛选原批次共 50 片的起点。未传数据源时 `TrainingEnv(wafer_count=50).reset()` 新建默认配方批次。`wafer_count` 是环境初始化条件，观测、动作、掩码和时间列均保持原定义。接管时不能用 `W` 行数或盒内余量推断整批片数，可核对 `t.initial_metrics["total"]`。见[数据抽样和原生 PPO 子集](task1-amec.md#按片数选择训练数据)。
+
 [AMEC 独立包](task1-amec.md)支持 `TrainingEnv(dataset=AMECDataset(root))` 和 JSON 起点清单。用 `training_episode(t, obs, info)` 接管刚取得的现场，转向标记从已发生的日志恢复。接管后交给 `ep.collect` 独占推进。`ep.initial_metrics` 为接管时全批累计值，`delta_faults`、`delta_processing_interruptions` 和 `delta_fault_returns` 为本段新增值。
 
 [TrainingEnv](../rl_adapter/training.py) 在一次 `reset` 中完成新建、预运行和接手。它保留加工进度、在途动作、清洁、退片和驻留计时。策略只接收当前可见信息。下面的示例使用[单 PM 故障包](task1-pm-faults.md)，从仓库根目录运行。

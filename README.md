@@ -12,6 +12,27 @@ python -B DES/cluster-tool-scheduling/scenarios/check_amec.py --il-dir exp/datas
 
 PPO 选择 `--data-dir exp/datasets/task1_v2 --no-online-scenarios`，模仿学习选择 `--data-dir exp/datasets/task1_v2_il --teacher-share 0` 并保留独立长验证集。普通和故障恢复起点从 `exp/datasets/task1_v2_starts` 读取。见[JSON 清单、调用示例、重建与实测](docs/task1-amec.md)。
 
+## 按晶圆片数接入数据集
+
+在 DES 根目录运行。默认演示为 25 片。`--wafer-count N` 接受 1～50 的整数，表示一批投入的总片数，包含接管前已完成或退回的晶圆。
+
+| 输入 | 如何处理片数 |
+| --- | --- |
+| 只给片数 | 用默认配方和释放时间新建一批。默认设备在内存中选择 25 或 50 片的 FOUP，显式 `--config` 按原容量校验 |
+| `run_simulation.py --dataset 目录` | 在指定划分内按实际片数筛选，再按种子抽一批。保留配方、顺序、释放、设备与故障计划 |
+| `--scenario 文件` | 核对原始 `batch` 的长度，数量不一致时报错 |
+
+```sh
+uv run --locked python run_simulation.py --wafer-count 50
+uv run --locked python run_simulation.py --dataset outputs/task1_extra_v2 --split train --wafer-count 50 --seed 0
+uv run --locked python run_simulation.py --dataset outputs/task1_pm_v2 --pm-faults --split train --wafer-count 50 --seed 0
+uv run --locked python -m visualization --pm-v2 --wafer-count 50
+```
+
+后面三条需要 V2 增量包。若使用 AMEC 子模块，两个仿真命令都可用 `--dataset ../../exp/datasets/task1_v2`，保留 `--pm-faults` 选择故障版。没有 `--policy` 时仅返回初始帧。数据集命令的顶层 `sample` 给出配对编号、划分、片数和抽样种子。工作台启动时按片数新建默认配方批次，并在“数据集”页预填“片数”。选中一行再点击“无故障仿真”或“PM 故障仿真”即可打开真实样本。
+
+完整 V2 的 50 片训练数据有 189 对，验证、测试和压力集均无 50 片。要对比四个划分，可以选 25 片。训练时可用 `TrainingEnv(dataset=ds, wafer_count=50)`，也可[导出 AMEC 原生 PPO 可读取的独立训练子集](docs/task1-amec.md#按片数选择训练数据)。匹配不到时不会改写批次或跨划分取样。
+
 ## 启动可视化工作台
 
 在仓库根目录执行以下命令。保留终端窗口，浏览器打开 [设备监控](http://127.0.0.1:8765/)，用 Ctrl+C 停止服务。

@@ -1,7 +1,7 @@
 """正式 DES 入口与策略回调契约。"""
 import json
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 
 from environment import ClusterToolEnv
@@ -16,6 +16,17 @@ def load_once(obs, actor, rows, mask, prefix):
 
 
 class RunnerTests(unittest.TestCase):
+    def test_count_cli_does_not_override_fixed_inputs(self):
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main(["--wafer-count", "50"]), 0)
+        self.assertEqual(json.loads(output.getvalue())["obs"]["F"], [[50, 50, 0]])
+        for args in (["--wafer-count", "51"], ["--split", "test"], ["--pm-faults"],
+                     ["--dataset", "x", "--config", "x"],
+                     ["--scenario", "tests/fixtures/task1_mixed.json", "--wafer-count", "50"]):
+            with self.subTest(args=args), redirect_stderr(StringIO()), self.assertRaises(SystemExit) as e:
+                main(args)
+            self.assertEqual(e.exception.code, 2)
+
     def test_default_frame(self):
         with redirect_stdout(StringIO()) as output:
             self.assertEqual(main([]), 0)

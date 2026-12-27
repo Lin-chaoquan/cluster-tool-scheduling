@@ -36,6 +36,7 @@ export async function showDataset() {
     if(!data.available) throw Error(data.reason);
     rows=data.rows;
     pmAvailable=data.pm_available===true;
+    $("dsWafers").value=data.default_wafer_count??"";
     const v2=rows.some(r=>r.split==="test");
     for(const item of document.querySelectorAll("#dsMethod [data-edition]"))
       item.hidden=item.dataset.edition!==(v2?"2":"1");
@@ -53,7 +54,7 @@ export async function showDataset() {
     setSplit("all");
     method(!$("dsMethod").hidden);
   } catch(e) {
-    $("dsMessage").textContent=e.message+"。请准备含 manifest.csv 的增量目录，用 --dataset 指定后重启服务。仍可查看生成算法。";
+    $("dsMessage").textContent=e.message+"。请用 --dataset 指定含 manifest.csv 的增量目录或含各划分 *_manifest.json 的 AMEC 场景目录，然后重启服务。仍可查看生成算法。";
     method(true);
   } finally {loading=false;}
 }
@@ -82,6 +83,7 @@ function trainingOverview(group) {
 
 function setSplit(next,example=null) {
   split=next;
+  if(example) $("dsWafers").value="";
   $("dsQuery").value=example?.source_id??"";
   document.querySelectorAll("[data-split]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.split===split)));
   const group=rows.filter(r=>split==="all" || r.split===split);
@@ -96,7 +98,9 @@ function setSplit(next,example=null) {
 
 function filter(preferredId) {
   const text=$("dsQuery").value.trim().toLowerCase(), tag=$("dsType").value;
-  matches=rows.filter(r=>(split==="all" || r.split===split) && (!tag || r.tag===tag) && r.id.includes(text));
+  const size=$("dsWafers");
+  matches=size.validity.valid?rows.filter(r=>(split==="all" || r.split===split) &&
+    (!size.value || r.total_wafers===size.valueAsNumber) && (!tag || r.tag===tag) && r.id.includes(text)):[];
   page=0;
   showPage(preferredId);
 }
@@ -109,7 +113,9 @@ function showPage(preferredId) {
       <td><button aria-label="查看 ${esc(r.id)}">${esc(r.source_id)}</button></td>
       <td>${tags[r.tag]}</td><td>${r.total_wafers}</td>
       <td><div class="mix"><span><b style="width:${100*r.A/r.total_wafers}%"></b></span>${r.A} / ${r.B}</div></td>
-    </tr>`).join("")}</tbody></table>`:'<p class="empty">未找到匹配场景，请更换筛选条件。</p>';
+    </tr>`).join("")}</tbody></table>`:$("dsWafers").validity.valid?
+      '<p class="empty">未找到匹配场景，请清空片数或更换筛选条件。</p>':
+      '<p class="empty" role="alert">片数请填写 1 至 50 之间的整数，留空显示全部片数。</p>';
   const pages=Math.ceil(matches.length/pageSize);
   $("dsCount").textContent=`共 ${number(matches.length)} 项`;
   $("dsPage").textContent=pages?`${page+1} / ${pages}`:"—";
@@ -166,8 +172,11 @@ async function select(id) {
     const [r,base]=await Promise.all([query("sample",id),control?query("sample",control.id):null]);
     if(rev!==revision) return;
     selected=r;
-    const variants=family.length>1?`<div class="segments">${family.map(s=>
-      `<button data-variant="${esc(s.id)}" aria-pressed="${s.id===id}" class="${s.id===id?"active":""}">${tags[s.tag]}</button>`).join("")}</div>`:"";
+    const variants=family.length>1?`<div class="segments">${family.map(s=>{
+      const outside=$("dsWafers").value && s.total_wafers!==r.total_wafers;
+      return `<button data-variant="${esc(s.id)}" aria-pressed="${s.id===id}" class="${s.id===id?"active":""}"
+        ${outside?'disabled title="请先清空片数筛选，再查看不同片数的变体"':""}>${tags[s.tag]}${outside?" · "+s.total_wafers+" 片":""}</button>`;
+    }).join("")}</div>`:"";
     panel.innerHTML=`<div class="panel-head"><h2>${esc(id)}</h2><span>${splits[r.split]} · ${tags[r.tag]}</span></div>
       <div class="ds-body">${variants}
         <div class="ds-facts"><b>${r.total_wafers} 片</b><span>配方 A × ${r.A}${r.B?`　B × ${r.B}`:""}</span>
@@ -207,12 +216,12 @@ $("dsInspector").onclick=e=>{
   const b=e.target.closest("[data-variant]");
   if(b) select(b.dataset.variant);
 };
-$("dsQuery").oninput=$("dsType").onchange=()=>filter();
+$("dsQuery").oninput=$("dsWafers").oninput=$("dsType").onchange=()=>filter();
 $("dsPrev").onclick=()=>{page--;showPage();};
 $("dsNext").onclick=()=>{page++;showPage();};
 $("dsExport").onclick=()=>{
   const headers=["split","source_id","tag","total_wafers","A","B","path","config","sha256"];
-  const data=matches.map(r=>headers.map(k=>k==="path"?`${r.split}/${r.id}.json`:r[k]));
+  const data=matches.map(r=>headers.map(k=>k==="path"?(r.path??`${r.split}/${r.id}.json`):r[k]));
   saveFile("manifest-"+split+".csv",csv([headers,...data]),"text/csv");
 };
 $("browseData").onclick=()=>{method(false);showDataset();};

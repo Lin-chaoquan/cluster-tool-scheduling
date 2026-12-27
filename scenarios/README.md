@@ -1,5 +1,7 @@
 # 任务一场景加载
 
+`DatasetCatalog(root).ids("train", wafer_count=25)` 和 `AMECDataset(root).ids("train", wafer_count=25, pm_faults=False)` 按清单顺序返回指定片数的普通编号。CSV 故障版用 `DatasetCatalog(pm_root, pm_faults=True)`，AMEC 故障版用 `ids(..., pm_faults=True)`。`scenarios.selection.select_sample` 按普通编号排序后用种子抽样，返回编号、场景和配套设备，供仿真入口构建环境。`python -m scenarios.amec --dataset 原目录 --wafer-count 50 --out 新目录` 生成仅筛选 train 的[独立 PPO 子集](../docs/task1-amec.md#按片数选择训练数据)。
+
 [导出和使用 AMEC 独立 JSON 包](../docs/task1-amec.md)　`python -m scenarios.amec` 导出配对场景，`python -m scenarios.amec_demos` 导出带标签的普通及恢复示范，`python -m scenarios.start_index` 导出可接管现场。`AMECDataset` 按划分缓存编号并校验场景和设备摘要。测试用 `uv run --locked python -m unittest tests.test_amec tests.test_amec_demos tests.test_amec_episode tests.test_start_index -v`。
 
 **[生成 5,120 个增量场景](../docs/task1-extra-dataset.md)**　准备好本地 v5 和 V5.3 后，从根目录运行 `uv run --locked python -m scenarios.generate_extra --out outputs/v53_study/extra`。输出目录须为新目录。已有增量包时直接运行 `uv run --locked python -m visualization`，打开[数据集](http://127.0.0.1:8765/#dataset)查看实际配方矩阵和同源变体。小样本回归用 `uv run --locked python -m unittest tests.test_generate_extra -v`。

@@ -5,7 +5,7 @@ from pathlib import Path
 from random import Random
 import re
 
-from evaluation.scenario import make_env
+from evaluation.scenario import make_env, validate_wafer_count
 from run_simulation import advance_fragment, select_actions
 from scenarios.amec import AMECDataset
 from scenarios.catalog import DEFAULT_ROOT, PM_ROOT, DatasetCatalog
@@ -53,16 +53,21 @@ class TrainingEnv:
     """每个采样器持有一个独立环境。先 reset，再用 adapter 选择动作、step 推进。
 
     默认 random 从已核验起点包抽取。starts 也可指向故障恢复起点包。
-    指定 dataset 或 pm_faults=True 时从
-    train 现场预运行随机策略。每次成功 reset 后替换 adapter，失败保留旧现场。
+    指定 dataset 或 pm_faults=True 时从 train 现场预运行随机策略。
+    wafer_count 按原批次总片数筛选，接手时已完工或退回的片也计入总数。
+    每次成功 reset 后替换 adapter，失败保留旧现场。
     """
 
-    def __init__(self, *, starts=None, dataset=None, pm_faults=False, policies=None, seed=0):
+    def __init__(self, *, starts=None, dataset=None, pm_faults=False, policies=None, seed=0,
+                 wafer_count=None):
+        self._wafer_count = None if wafer_count is None else validate_wafer_count(wafer_count)
         self._live = dataset is not None or pm_faults
         if self._live and starts is not None:
             raise ValueError("预生成起点包和在线训练目录只能选择一个")
         self._starts = STARTS_ROOT if starts is None else Path(starts)
         root = (PM_ROOT if pm_faults else DEFAULT_ROOT) if dataset is None else dataset
+        if dataset is not None and not isinstance(root, AMECDataset) and AMECDataset.has_manifest(root):
+            root = AMECDataset(root)
         if isinstance(root, AMECDataset):
             if pm_faults:
                 raise ValueError("JSON 包同时提供两版，指定故障编号时使用 _pm 后缀")
@@ -82,10 +87,14 @@ class TrainingEnv:
 
     def _sample_id(self, rng):
         if self._ids is None:
+            n = self._wafer_count
             if self._live:
-                ids = self._catalog.train_ids()
+                ids = self._catalog.train_ids() if n is None else self._catalog.train_ids(wafer_count=n)
             else:
-                ids = tuple(start_index(self._starts))
+                ids = tuple(k for k, row in start_index(self._starts).items()
+                            if n is None or row["total_wafers"] == str(n))
+            if not ids and n is not None:
+                raise ValueError(f"当前 train 清单中没有 {n} 片的批次")
             if not ids or len(set(ids)) != len(ids):
                 raise ValueError("训练清单为空或起点编号重复")
             self._ids = ids
@@ -101,7 +110,7 @@ class TrainingEnv:
             if row["split"] != "train":
                 raise ValueError("只能采样 train")
             scenario, config = row["scenario"], row["config"]
-        env = make_env(scenario, config=config, check_invariants=True)
+        env = make_env(scenario, config=config, check_invariants=True, wafer_count=self._wafer_count)
         adapter = RLAdapter(env, auto_wait=auto_wait)
         obs, info = adapter.reset(seed=seed)
         return adapter, obs, info
@@ -152,10 +161,13 @@ class TrainingEnv:
         else:
             raise ValueError("mode 须为 empty、expert 或 random")
         adapter, obs, info = result
+        metrics = adapter.env.get_metrics()
+        if self._wafer_count is not None and metrics["total"] != self._wafer_count:
+            raise ValueError(f"训练起点原批次为 {metrics['total']} 片，要求 {self._wafer_count} 片")
         self.adapter = adapter
         self.start_id = start_id
         self.start_time_s = info["time"]
-        self.initial_metrics = adapter.env.get_metrics()
+        self.initial_metrics = metrics
         return obs, info
 
     def step(self, selected, *, next_decision_at=None):

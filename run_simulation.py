@@ -6,6 +6,8 @@ import sys
 
 from evaluation.scenario import make_env
 from rl_adapter import RLAdapter
+from scenarios.amec import SPLITS
+from scenarios.selection import select_sample
 from simulator.actions import ACTUATOR_IDS
 from simulator.devices import EFEM
 from simulator.timing import add_seconds
@@ -96,12 +98,29 @@ def run_episode(adapter, choose, *, seed=0, max_steps=10000, next_time=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", help="仿真配置或设备 JSON，省略时支持 V2 包配套配置")
-    parser.add_argument("--scenario", help="任务一场景 JSON，包含配方、批次和可选故障")
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--scenario", help="任务一场景 JSON，包含配方、批次和可选故障")
+    inputs.add_argument("--dataset", help="AMEC 独立场景包或含 manifest.csv 的增量包目录")
+    parser.add_argument("--wafer-count", type=int, help="1 至 50 片。自定义批次，或按原始片数筛选和校验")
+    parser.add_argument("--split", choices=SPLITS, help="数据集划分，默认 train")
+    parser.add_argument("--pm-faults", action="store_true", help="选择 AMEC 配对故障版，CSV 模式请指定 PM 包目录")
     parser.add_argument("--policy", help="可信 Python 模块:选择函数")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--max-steps", type=int, default=10000)
     args = parser.parse_args(argv)
-    adapter = RLAdapter(make_env(args.scenario, config=args.config))
+    if args.dataset is None and (args.split or args.pm_faults):
+        parser.error("--split 和 --pm-faults 需配合 --dataset")
+    if args.dataset is not None and args.config is not None:
+        parser.error("--dataset 使用清单配套设备，不能覆盖 --config")
+    case, config = args.scenario, args.config
+    try:
+        if args.dataset is not None:
+            key, case, config = select_sample(args.dataset, split=args.split or "train",
+                                              wafer_count=args.wafer_count, pm_faults=args.pm_faults,
+                                              seed=args.seed)
+        adapter = RLAdapter(make_env(case, config=config, wafer_count=args.wafer_count))
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
     if args.policy:
         module, _, name = args.policy.partition(":")
         if not module or not name:
@@ -111,6 +130,9 @@ def main(argv=None):
     else:
         obs, info = adapter.reset(seed=args.seed)
         result = dict(status="ready", obs=obs, info=info)
+    if args.dataset is not None:
+        result["sample"] = dict(id=key, split=args.split or "train", wafer_count=len(case["batch"]),
+                                seed=args.seed)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["status"] in ("ready", "finished") else 1
 

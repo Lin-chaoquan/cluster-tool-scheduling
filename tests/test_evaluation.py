@@ -17,6 +17,38 @@ PM_CASE = CASE.with_name("task1_pm_fault.json")
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_custom_size_and_pinned_batches(self):
+        self.assertEqual(make_env(wafer_count=25).reset(), make_env().reset())
+        for n, capacity in ((1, 25), (25, 25), (26, 50), (50, 50)):
+            with self.subTest(n=n):
+                env = make_env(wafer_count=n)
+                self.assertEqual(env.get_metrics()["total"], n)
+                self.assertEqual(env.simulator.foup.capacity, capacity)
+                self.assertEqual(list(env.get_wafer_history()), [f"W{i:02}" for i in range(1, n + 1)])
+                self.assertEqual(env.reset(), make_env(wafer_count=n).reset())
+        for invalid in (False, "2", 2.0, 0, 51):
+            with self.assertRaises(ValueError):
+                make_env(wafer_count=invalid)
+        self.assertEqual(make_env(CASE, wafer_count=2).reset(), make_env(CASE).reset())
+        with self.assertRaisesRegex(ValueError, "实际片数"):
+            make_env(CASE, wafer_count=3)
+
+    def test_explicit_settings_keep_capacity_release_and_original_inventory(self):
+        devices = load_config()[0]
+        with self.assertRaisesRegex(ValueError, "容量"):
+            make_env(config=devices, wafer_count=26)
+        make_env(config=devices, wafer_count=3)
+        self.assertEqual(len(devices["FOUP"]["initial"]["wafer_ids"]), 25)
+        with TemporaryDirectory() as tmp:
+            settings = Path(tmp) / "custom.json"
+            settings.write_text(json.dumps(dict(
+                device_models=str(Path("configs/device_models.json").resolve()),
+                fault_rules=str(Path("configs/fault_rules.json").resolve()),
+                default_batch=dict(recipe="single", release_s=18))))
+            env = make_env(config=settings, wafer_count=3)
+            self.assertEqual([w["release_at_s"] for w in env.get_wafer_history().values()], [18]*3)
+        self.assertEqual(make_env().get_metrics()["total"], 25)
+
     def test_v2_path_requires_expected_device_and_preserves_explicit_config(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp)/"scenarios/task1-v2-25/case.json"

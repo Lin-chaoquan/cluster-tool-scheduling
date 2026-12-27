@@ -11,10 +11,18 @@ CONFIG_SHA = {
 }
 
 
-def profile(n):
+def validate_wafer_count(n):
     if type(n) is not int or not 1 <= n <= 50:
         raise ValueError("批次须包含 1 至 50 片晶圆")
-    capacity = 25 if n <= 25 else 50
+    return n
+
+
+def capacity_for(n):
+    return 25 if validate_wafer_count(n) <= 25 else 50
+
+
+def profile(n):
+    capacity = capacity_for(n)
     return f"task1-v2-{capacity}", f"device_{capacity}_10_10_50_2_restart.json"
 
 

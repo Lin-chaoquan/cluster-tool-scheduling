@@ -5,11 +5,11 @@
 ## 先验证安装
 
 1. 使用带 `AMEC/training/train_PPO.py` 和 `exp/configs/` 的 AMEC 主分支。激活其 `amec` 环境。以下命令从 **AMEC 根目录** 运行。
-2. DES 子模块须含 `evaluation/task1_profiles.py` 和 `scenarios/check_amec.py`。原 AMEC 固定的 `1840e70` 未提供本适配。若尚未推送，可以从本地 `amec_des_main.bundle` 读取新提交。先核对 `git -C DES/cluster-tool-scheduling status -sb`，仅在子模块无本地修改时更新，并记录原提交以便回退。
+2. DES 子模块须含 `evaluation/task1_profiles.py` 和 `scenarios/check_amec.py`。原 AMEC 固定的 `1840e70` 未提供本适配。按片数筛选还需要 `scenarios/selection.py` 和新版起点加载器。若尚未推送，可以从本地 `amec_des_wafer_count.bundle` 读取包含这些功能的提交。先核对 `git -C DES/cluster-tool-scheduling status -sb`，仅在子模块无本地修改时更新，并记录原提交以便回退。
 
 ```sh
-git -C DES/cluster-tool-scheduling bundle verify ../../amec_des_main.bundle
-git -C DES/cluster-tool-scheduling fetch ../../amec_des_main.bundle refs/heads/main
+git -C DES/cluster-tool-scheduling bundle verify ../../amec_des_wafer_count.bundle
+git -C DES/cluster-tool-scheduling fetch ../../amec_des_wafer_count.bundle refs/heads/main
 git -C DES/cluster-tool-scheduling switch --detach FETCH_HEAD
 ```
 
@@ -41,6 +41,58 @@ python -B DES/cluster-tool-scheduling/scenarios/check_amec.py --il-dir exp/datas
 ```
 
 检查使用原生 `Rollouts`、`load` 和 `Episode.collect`。在 CPU 内存中更新随机模型，检查 PPO 断点重放，抽四条训练示范做监督学习反向传播，再验证两个固定接管时刻。只读取留出集清单，不用验证、测试或压力集做训练。无需下载权重，不会覆盖已训练模型。
+
+## 按片数选择训练数据
+
+`wafer_count` 指生产批次的投入总数。DES 的 CSV 清单用 `total_wafers`，AMEC 的 JSON 清单用 `n`，加载场景时再核对 `len(batch)` 和配方片数。一个生产编号有普通和 PM 两个版本。下表按**对**统计完整 V2，每对在 AMEC 清单里占两行。
+
+| 每批片数 | train | validation | test | stress |
+| --- | ---: | ---: | ---: | ---: |
+| 25 | 213 | 48 | 42 | 39 |
+| 35 | 0 | 21 | 10 | 0 |
+| 50 | 189 | 0 | 0 | 0 |
+
+四个划分均含 15～25 片。训练长批为 30～50 的偶数，验证、测试、压力长批分别取 27～37、27～49、39～49 的奇数。保留这种片数偏移有助于观察跨批长泛化。要在四个划分对比同一片数，可选 25。50 片只能报告训练集上的结果，不能当成独立测试成绩。
+
+### 直接抽取或中途接管
+
+从 AMEC 根目录在 Python 中运行。`TrainingEnv` 的 `dataset` 可直接传 `DATASETS / "task1_v2"`，也可传下面的 `AMECDataset` 实例。原始 JSON 保持不变，片数约束适用于显式编号和随机抽样。
+
+```python
+from AMEC.common.paths import DATASETS, use_des
+use_des()
+from scenarios.amec import AMECDataset
+from rl_adapter.training import TrainingEnv
+
+ds = AMECDataset(DATASETS / "task1_v2")
+normal = ds.ids("train", wafer_count=50, pm_faults=False)
+assert len(normal) == 189 and len(ds.train_ids(wafer_count=50)) == 378
+t = TrainingEnv(dataset=ds, wafer_count=50)
+obs, info = t.reset(mode="empty", seed=0)  # 从两版合并的训练清单抽一批
+obs, info = t.reset(scenario=normal[0] + "_pm")  # 指定某一批的故障版
+assert t.initial_metrics["total"] == 50
+
+saved = TrainingEnv(starts=DATASETS / "task1_v2_starts/recovery", wafer_count=50)
+obs, info = saved.reset(mode="random", seed=17)
+assert saved.initial_metrics["total"] == 50
+```
+
+已有起点包中，50 片对应 130 个普通起点和 47 个故障恢复起点。按原始总数筛选，即使接手时已经完成部分晶圆也不会换批。无匹配时 `ids` 返回空元组，`TrainingEnv.reset` 报错并保留上一次成功加载的现场。模型仍只读取当前观测和合法候选。
+
+### 交给 AMEC 原生 PPO
+
+原生 `train_PPO` 按 `--data-dir` 读取清单。只想训练某种片数时，先从完整包导出新目录。只筛选 train，保留普通与 PM 配对，完整复制 validation、test、stress。导出会校验摘要、库存和配对顺序。目标目录已存在时拒绝覆盖。若已解压相同子集，可直接执行检查和训练命令。
+
+```sh
+# 从 AMEC 根目录进入 DES 子模块
+cd DES/cluster-tool-scheduling
+python -m scenarios.amec --dataset ../../exp/datasets/task1_v2 --wafer-count 50 --out ../../exp/datasets/task1_v2_train50
+cd ../..
+python -B DES/cluster-tool-scheduling/scenarios/check_amec.py --data-dir exp/datasets/task1_v2_train50
+python -B -m AMEC.training.train_PPO --data-dir exp/datasets/task1_v2_train50 --no-online-scenarios --device cpu
+```
+
+若收到预生成的 `amec_task1_v2_train50.zip`，在 AMEC 根目录解压即可使用 `exp/datasets/task1_v2_train50`。50 片子集的训练清单有 378 行，三个评测清单各有 1,024 行。普通和故障版各占一半。该子集用于专项训练，完整 V2 仍适用于混合片数训练。导出不会生成新的模仿学习标签或接管记录。原生训练所需权重见下节。
 
 ## 直接运行原生训练入口
 

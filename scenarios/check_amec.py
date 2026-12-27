@@ -6,6 +6,18 @@ import sys
 from tempfile import TemporaryDirectory
 
 
+def _probe_ids(ds):
+    """完整包和指定片数子集都在各自的 train 中选择一对，另抽可用的长批。"""
+    first = ds.ids("train", pm_faults=False)[0]
+    keys = [first, first + "_pm"]
+    long_batch = ds.ids("train", pm_faults=True, wafer_count=50)
+    if long_batch:
+        extra = next((k for k in long_batch if k != keys[1]), None)
+        if extra:
+            keys.append(extra)
+    return keys
+
+
 def check_ppo(root, torch):
     from AMEC.model.port_policy import PortPolicy
     from AMEC.model.recovery import Recovered, Repair
@@ -24,7 +36,7 @@ def check_ppo(root, torch):
     net = Recovered(Residual(PortPolicy()), Repair(True)).eval()
     optimizer = torch.optim.Adam(net.parameters(), lr=1e-5)
     results = []
-    for key in ("train_0000_control", "train_0000_control_pm", "train_0027_vary_pm"):
+    for key in _probe_ids(ds):
         path = ds.path(key)
         stream = Rollouts([path], seed=42)
         records, segments = stream.batch(net, 16)
