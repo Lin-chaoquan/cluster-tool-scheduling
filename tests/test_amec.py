@@ -94,6 +94,7 @@ class AMECTests(unittest.TestCase):
         manifest = self.out/"train_manifest.json"
         rows = json.loads(manifest.read_bytes())
         for wrong in (rows[:-1], rows + rows[:1],
+                      [dict(rows[0], n=4, counts=[4]), *rows[1:]],
                       [dict(rows[0], scenario="../../elsewhere"), *rows[1:]],
                       [dict(rows[0], config="other.json"), *rows[1:]],
                       [dict(rows[0], split="test"), *rows[1:]]):

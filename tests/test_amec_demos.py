@@ -30,7 +30,8 @@ class AMECDemoTests(unittest.TestCase):
         cls.normal = cls.repo / "demos.jsonl.gz"
         cls.normal.write_bytes(gzip.compress(json.dumps(cls.ep).encode()))
         cls.pm = cls.repo / "recovery"
-        case = json.loads(Path("tests/fixtures/task1_pm_fault.json").read_bytes())
+        case = json.loads(Path("tests/fixtures/task1_two_pm_faults.json").read_bytes())
+        assert dict(case, faults=[]) == json.loads((cls.repo / cls.ep["scenario"]).read_bytes())
         recovery._table(cls.repo / "base/manifest.csv", [install(cls.repo, case)])
         with redirect_stdout(StringIO()):
             recovery.build(cls.pm, base=cls.repo / "base", pm=cls.repo / "pm",
@@ -122,7 +123,8 @@ class AMECDemoTests(unittest.TestCase):
             relative = f"scenarios/task1-v2-25/{key}.json"
             raw = path.read_bytes()
             (data / relative).write_bytes(raw)
-            manifest.append(dict(trajectory_id=key, scenario=relative, n=len(json.loads(raw)["batch"]),
+            n = len(json.loads(raw)["batch"])
+            manifest.append(dict(trajectory_id=key, scenario=relative, n=n, k=1, counts=[n],
                                  source_id="train_0000", split="train", config=f"configs/{cfg.name}",
                                  sha256=sha256(raw).hexdigest()))
         (data / "train_manifest.json").write_text(json.dumps(manifest), encoding="utf8")
