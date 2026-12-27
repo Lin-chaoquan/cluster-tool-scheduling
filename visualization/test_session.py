@@ -1,6 +1,7 @@
 """核对独立工作台与命令行的仿真结果。"""
 from copy import deepcopy
 import unittest
+from unittest.mock import Mock
 
 from evaluation.scenario import make_env
 from rl_adapter import RLAdapter
@@ -15,6 +16,139 @@ def single_wafer():
 
 
 class SessionTests(unittest.TestCase):
+    def test_limits_are_per_batch_and_gap_requires_complete_good_batch(self):
+        session = Session()
+        baseline = session.frame()["limits"]
+        self.assertEqual((baseline["lower_s"], baseline["feasible_s"]), (2537, 2880))
+        self.assertIsNone(baseline["gap"])
+        session.advance(limit=10000)
+        result = session.frame()
+        self.assertTrue(result["metrics"]["all_successful"])
+        self.assertAlmostEqual(result["limits"]["gap"], result["metrics"]["makespan_s"] / 2537 - 1)
+        session.configure("PM1", {"single": 400})
+        self.assertIsNone(session.frame()["limits"]["feasible_s"])
+        self.assertIsNone(session.frame()["limits"]["gap"])
+        session.configure("PM1", {"single": 5})
+        self.assertFalse(session.frame()["limits"]["available"])
+        session.reset(session.original)
+        self.assertEqual(session.frame()["limits"], baseline)
+
+    def test_fault_observed_between_reads_invalidates_gap_until_reset(self):
+        session = Session(dict(single_wafer(), faults=[["PM4", 12, 22]]))
+        self.assertFalse(session.frame()["limits"]["observed_fault"])
+        session.advance(limit=100)
+        result = session.frame()
+        self.assertTrue(result["metrics"]["all_successful"])
+        self.assertTrue(result["limits"]["observed_fault"])
+        self.assertIsNone(result["limits"]["gap"])
+        self.assertTrue(session.frame(len(session.logs))["limits"]["observed_fault"])
+        session.reset()
+        self.assertFalse(session.frame()["limits"]["observed_fault"])
+
+    def test_catalog_preview_and_new_simulation_do_not_alter_live_session(self):
+        catalog = Mock()
+        catalog.summary.return_value = dict(available=True, rows=[dict(id="train_0000_control")])
+        catalog.detail.return_value = dict(id="train_0000_control", scenario=single_wafer(),
+                                           config="configs/device_models.json")
+        dashboard = Dashboard(Session, start=80, catalog=catalog, seed=17)
+        live = dashboard.request(dict(op="open"))
+        self.assertEqual(dashboard.request(dict(op="dataset")), catalog.summary.return_value)
+        case = dashboard.request(dict(op="sample", id="train_0000_control"))
+        self.assertEqual(case["scenario"], single_wafer())
+        fresh = dashboard.request(dict(op="open", sample=case["id"], config="ignored.json"))
+        self.assertEqual((fresh["time"], fresh["seed"], fresh["metrics"]["total"]), (0, 17, 1))
+        self.assertEqual(fresh["label"], case["id"])
+        self.assertNotEqual(fresh["session"], live["session"])
+        self.assertEqual(dashboard.request(dict(op="read", session=live["session"]))["time"], 80)
+
+    def test_paired_pm_preview_and_frames_expose_only_observed_events(self):
+        sample = dict(id="train_0000_control", scenario=dict(single_wafer(), faults=[]),
+                      config="configs/device_models.json")
+        catalog, pm_catalog = Mock(), Mock()
+        catalog.summary.return_value = dict(available=True, rows=[dict(id=sample["id"])])
+        catalog.detail.return_value = sample
+        dashboard = Dashboard(Session, catalog=catalog, pm_catalog=pm_catalog)
+        self.assertEqual(dashboard.request(dict(op="dataset")),
+                         dict(available=True, pm_available=True, rows=[dict(id=sample["id"])]))
+        self.assertEqual(dashboard.request(dict(op="sample", id=sample["id"], pm=True)), sample)
+        pm_catalog.detail.assert_not_called()
+
+        # 同一生产输入分别无故障、90 秒停机后早恢复及晚恢复。仅会话编号应不同。
+        initial, sessions = [], []
+        for end in (None, 190, 390):
+            if end is not None:
+                case = dict(single_wafer(), faults=[["PM1", 90, end]])
+                pm_catalog.detail.return_value = dict(sample, scenario=case)
+            frame = dashboard.request(dict(op="open", sample=sample["id"], pm=end is not None))
+            sessions.append(frame.pop("session"))
+            initial.append(frame)
+        self.assertEqual(initial[0], initial[1])
+        self.assertEqual(initial[0], initial[2])
+
+        def advance(seconds):
+            return [dashboard.request(dict(op="play", session=key, seconds=seconds)) for key in sessions]
+
+        plain, early, late = advance(89)
+        self.assertEqual(plain["devices"]["PM1"]["state"], "PROCESSING")
+        self.assertEqual(plain, early)
+        self.assertEqual(plain, late)
+        plain, early, late = advance(1)
+        self.assertEqual(early, late)
+        self.assertEqual(early["time"], 90)
+        self.assertFalse(plain["limits"]["observed_fault"])
+        self.assertTrue(early["limits"]["observed_fault"])
+        self.assertEqual(early["metrics"]["processing_interruptions"], 1)
+        self.assertTrue(early["wafers"]["W1"]["return_required"])
+        self.assertEqual(early["devices"]["PM1"]["state"], "AWAITING_RETURN")
+        self.assertTrue(any(e["event"] == "fault" and e["time"] == 90 for e in early["logs"]))
+        _, early, late = advance(100)
+        self.assertFalse(early["devices"]["PM1"]["is_faulted"])
+        self.assertTrue(late["devices"]["PM1"]["is_faulted"])
+
+    def test_second_pm_fault_hidden_until_it_occurs(self):
+        case = dict(single_wafer(), faults=[])
+        sample = dict(id="test_0000_control", scenario=case, sha256="1" * 64,
+                      config="configs/device_models.json")
+        catalog, pm_catalog = Mock(), Mock()
+        catalog.detail.return_value = sample
+        dashboard = Dashboard(Session, catalog=catalog, pm_catalog=pm_catalog)
+        runs = []
+        for second in ([], [["PM2", 120, 220]]):
+            paired = dict(case, faults=[["PM1", 90, 190], *second])
+            pm_catalog.detail.return_value = dict(sample, scenario=paired, original_sha256=sample["sha256"])
+            initial = dashboard.request(dict(op="open", sample=sample["id"], pm=True))
+            key = initial.pop("session")
+            before = dashboard.request(dict(op="play", session=key, seconds=119))
+            at_hit = dashboard.request(dict(op="play", session=key, seconds=1))
+            runs.append((initial, before, at_hit))
+        self.assertEqual(runs[0][:2], runs[1][:2])
+        self.assertTrue(runs[1][1]["devices"]["PM1"]["is_faulted"])
+        self.assertFalse(runs[0][2]["devices"]["PM2"]["is_faulted"])
+        self.assertTrue(runs[1][2]["devices"]["PM2"]["is_faulted"])
+
+    def test_paired_pm_rejects_missing_or_mismatched_inputs(self):
+        case = dict(version=1, recipes={"A": [100] * 9, "B": [150] * 9},
+                    batch={"W01": ["A", 0], "W02": ["B", 0]}, faults=[])
+        sample = dict(id="train_0000_control", scenario=case, config="configs/device_models.json", sha256="1" * 64)
+        catalog, pm_catalog = Mock(), Mock()
+        catalog.detail.return_value = sample
+        request = dict(op="open", sample=sample["id"], pm=True)
+        with self.assertRaisesRegex(ValueError, "未安装"):
+            Dashboard(Session, catalog=catalog).request(request)
+        dashboard = Dashboard(Session, catalog=catalog, pm_catalog=pm_catalog)
+        paired = dict(case, faults=[["PM1", 90, 190]])
+        for change in (
+            dict(config="configs/simulation.json"),
+            dict(original_sha256="2" * 64),
+            dict(scenario=dict(paired, recipes=dict(case["recipes"], B=[155] * 9))),
+            dict(scenario=dict(paired, recipes=dict(reversed(case["recipes"].items())))),
+            dict(scenario=dict(paired, batch=dict(reversed(case["batch"].items())))),
+        ):
+            with self.subTest(change=change):
+                pm_catalog.detail.return_value = {**sample, "scenario": paired, **change}
+                with self.assertRaisesRegex(ValueError, "不匹配"):
+                    dashboard.request(request)
+
     def test_dashboard_configuration_is_local_and_reversible(self):
         case = single_wafer()
         dashboard = Dashboard(lambda: Session(case))

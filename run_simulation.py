@@ -8,6 +8,8 @@ from evaluation.scenario import make_env
 from rl_adapter import RLAdapter
 from simulator.actions import ACTUATOR_IDS
 from simulator.config import DEFAULT_CONFIG
+from simulator.devices import EFEM
+from simulator.timing import add_seconds
 
 
 def select_actions(adapter, obs, info, choose, *, next_decision_at=None):
@@ -24,6 +26,54 @@ def select_actions(adapter, obs, info, choose, *, next_decision_at=None):
         selected[actor] = index
     adapter.validate_joint_action(selected, next_decision_at=next_decision_at)
     return selected
+
+
+def _deadline(adapter, info, target, between_events):
+    """截止时间不能越过可见事件或新发动作的首次交接。故障只在发生时返回。"""
+    if target is None:
+        return None
+    visible = adapter.env.simulator.get_next_event_time_s()
+    if visible is not None and visible <= target:
+        return None
+    if between_events:
+        return target
+    for rows in info["candidates"].values():
+        for row in rows:
+            if row["action_type"] == "WAIT":
+                continue
+            duration = (EFEM.transport_duration_s if row["action_type"] in ("LOAD", "RELOAD")
+                        else row["duration_s"])
+            target = min(target, add_seconds(info["time"], duration))
+    return target
+
+
+def advance_fragment(adapter, obs, info, choose, *, target, between_events=False):
+    """工作台和训练预运行共用的单步。target 为绝对秒，允许在动作中途停下。
+
+    用 auto_wait=False 防止跨过目标。若上次停在事件之间，只推进原指令，
+    直到有业务事件或到达目标。临时截止点不改变策略本来的全等待条件。
+    """
+    if adapter.auto_wait:
+        raise ValueError("限时推进需要 auto_wait=False")
+    until = _deadline(adapter, info, target, between_events)
+
+    def online(o, actor, rows, mask, prefix):
+        if until is not None and info["progress"]["status"] != "pending_event":
+            mask = adapter.get_conditional_mask(actor, prefix)
+        index = choose(o, actor, rows, mask.copy(), prefix)
+        if type(index) is not int or not 0 <= index < len(mask) or not mask[index]:
+            raise ValueError(f"{actor} 返回非法候选编号 {index!r}，时刻 {info['time']} s")
+        return index
+
+    selected = {} if between_events else select_actions(
+        adapter, obs, info, online, next_decision_at=until)
+    cursor = adapter.env.get_log_size()
+    obs, _, _, _, info = adapter.step(selected, next_decision_at=until)
+    between = until is not None and not any(
+        "actuator_id" not in e and e["event"] != "boundary"
+        for e in adapter.env.get_logs(cursor)
+    )
+    return obs, info, between
 
 
 def run_episode(adapter, choose, *, seed=0, max_steps=10000, next_time=None):

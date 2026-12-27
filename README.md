@@ -2,6 +2,32 @@
 
 ClusterToolScheduling · v0.1.0 · Python 3.12
 
+## 启动可视化工作台
+
+在仓库根目录执行以下命令。保留终端窗口，浏览器打开 [设备监控](http://127.0.0.1:8765/)，用 Ctrl+C 停止服务。
+
+```sh
+uv sync --locked
+uv run --locked python -m visualization
+```
+
+1. **观察调度。** 默认显示 25 片单配方在第 980 秒的现场。选择算法，点击“运行”“单步”或“快进”。点工艺腔可以改工时、注入或解除手动故障。右上角可导出报告、日志、晶圆履历和甘特图。点击“重置”回到第 0 秒。
+2. **对比性能。** 从设备页的“性能上限”进入 [Benchmark](http://127.0.0.1:8765/#benchmark)。以默认无故障批次为例，“理论最短用时”表示这 25 片至少需要 2,537 秒，实际可能更久。“已验证用时”表示已有定时调度方案在仿真中用 2,880 秒完成。可先将 2,880 秒作为本批训练目标。稳态上限为 40 片/小时。切换算法后可比较本页历史。见[性能说明](visualization/USAGE.md#性能上限)。
+3. **查阅样本。** 打开[数据集](http://127.0.0.1:8765/#dataset)，点击“训练集”查看[训练集概览](docs/task1-extra-dataset.md#训练集概览)。点“生成算法”→“查看同源四种场景”可对比片数、配比、加工工时与兼容腔，也可导出 JSON 或在新窗口仿真。工作台按需读取 `outputs/v53_study/extra/manifest.csv`，完整增量包有 4,096 个训练、512 个验证和 512 个压力场景。缺本地包时仍可运行默认演示。见[生成器、复现命令和实际数据](docs/task1-extra-dataset.md)。
+
+4. **对照 PM 故障。** 将无故障增量包与[单 PM 故障包](docs/task1-pm-faults.md)按原路径解压到仓库根目录，重启后在同一条样本上分别点“无故障仿真”和“PM 故障仿真”。默认策略下，[第一批的 PM1](http://127.0.0.1:8765/?sample=train_0000_control&pm=1) 在第 45 秒开始加工，第 62 秒停机，第 262 秒恢复。故障时刻固定，换策略可能遇到空腔。将鼠标移到“理论最短用时”可查看这批晶圆的搬运和加工限制，发生故障后只保留无故障参考。
+
+5. **使用单、双 PM 增强包 V2。** 在仓库根目录按原路径解压 `outputs/task1_pm_v2_5632_pairs.zip`，运行 `uv run --locked python -m visualization --pm-v2 --port 8767`，打开[数据集](http://127.0.0.1:8767/#dataset)。分别浏览 4,096 批训练、512 批验证、512 批独立测试和 512 批压力场景。[首个双故障样本](http://127.0.0.1:8767/?sample=train_0000_control&pm=1)在默认策略下第 588 秒中断 PM8、第 709 秒中断 PM7。见[生成与核验](docs/task1-pm-v2.md)。
+
+需要更换端口、从空机开始、指定版本 1 场景或注册可信策略时，可按以下示例启动。使用 8766 端口时对应打开 <http://127.0.0.1:8766/>。另见[完整操作指南](visualization/USAGE.md)和 [ONNX 协议](visualization/ONNX.md)。
+
+```sh
+uv run --locked python -m visualization --port 8766 --start 0
+uv run --locked python -m visualization --scenario tests/fixtures/task1_mixed.json --policy visualization.baselines:spt
+```
+
+## 接入仿真与策略
+
 **[任务一 DES 正式交接与策略接入](docs/des-handover.md)**　从初始决策帧、条件采样到整批验收。
 
 **[v5 数据加载与设备检查](scenarios/README.md)**　[规则、官方 QA 和覆盖缺口](data/dataset/v5/README.md)。在根目录运行 `uv run --locked python -m scenarios.inspect_v5 --case train_000_joint --mode resume --wait-until 501`。全量数据仅保存在本地，只有仓库样本时追加 `--root tests/fixtures/v5`。
@@ -12,7 +38,7 @@ ClusterToolScheduling · v0.1.0 · Python 3.12
 
 **强化学习接入** 请看 [RLAdapter 字段、候选编号与条件掩码](docs/task1-rl-adapter.md)。它封装同一个 `ClusterToolEnv`，适用于任务一标准 18 个资源。原生观测和强化学习编码分别保留，奖励和训练由算法侧负责。
 
-本轮实现[赛题四](https://amec-innov-competition.we-linkin.com/topic.html?id=6acf2f9696119457a634975c)任务一的 SimPy 离散事件仿真系统（DES）。`simulator` 维护唯一时钟、设备、晶圆和交接，`environment` 对外提供同一套控制与观测接口。外部调度方选择动作和决策时刻。界面、回放和算法训练暂未接入。
+本轮实现[赛题四](https://amec-innov-competition.we-linkin.com/topic.html?id=6acf2f9696119457a634975c)任务一的 SimPy 离散事件仿真系统（DES）。`simulator` 维护唯一时钟、设备、晶圆和交接，`environment` 对外提供同一套控制与观测接口。外部调度方选择动作和决策时刻。可视化工作台复用该环境，算法训练由策略侧负责。
 
 **任务一当前范围** 已按[官方 QA 核对表](docs/task1-qa-gap.md)接入每腔双槽和加工故障回盒重投。调度接口见[控制说明](docs/task1-control.md)。同腔进退混用、LL/TBS 故障处置尚未启用。
 
@@ -22,8 +48,9 @@ ClusterToolScheduling · v0.1.0 · Python 3.12
 
 ```mermaid
 flowchart TD
-    S[场景生成] -.-> D[数据集]
-    D --> V[V5Dataset]
+    S[增量场景生成] --> X[版本 1 样本]
+    X --> L[场景加载 make_env]
+    D[v5 数据集] --> V[V5Dataset]
     V --> L[场景加载 make_env]
     C[设备配置] --> L
     B[批量评测 benchmark] --> R[run_simulation.py]
@@ -37,7 +64,8 @@ flowchart TD
     E --> K[SimPy DES]
     K -->|已发生事件与状态| E
     E --> M[指标与日志]
-    M -.-> V[可视化]
+    M --> UI[可视化工作台]
+    UI --> T
 ```
 
 ```text
@@ -48,14 +76,14 @@ cluster-tool-scheduling/
 ├── environment/               原生观测、动作、日志和指标
 ├── rl_adapter/                特征编码、候选编号与条件掩码
 ├── evaluation/                场景加载和多策略评测
-├── scenarios/                 v5 加载与设备检查
+├── scenarios/                 v5 加载、设备检查与增量场景生成
 ├── data/                      dataset/v5 本地数据、清单与核查报告
 ├── algorithms/                预留策略实现
 │   ├── baselines/             基线规则
 │   ├── heuristics/            启发式调度
 │   └── rl/                    networks/ 网络与 ppo/ 训练
 ├── models/                    normal、fault 本地检查点
-├── visualization/             预留设备视图和甘特图
+├── visualization/             设备、甘特图、性能上限、日志和数据集浏览
 ├── outputs/                   本地实验与验收报告
 ├── tests/                     devices/ 设备测试与 fixtures/ 契约样本
 ├── docs/                      交接、接口和设计记录
@@ -163,8 +191,8 @@ from simulator.wafer import Wafer, WaferQuality
 | run_simulation.py | DES 初始观测与策略运行入口 | 任务一 |
 | [configs](configs/README.md)、[单体设备](simulator/devices/README.md) | 配置入口和设备职责 | 任务一 |
 | [tests](tests/README.md)、[设备测试](tests/devices/README.md) | 回归与验收 | 任务一 |
-| [visualization](visualization/README.md) | 设备界面、交互与甘特图 | 预留 |
-| [scenarios](scenarios/README.md)、[data](data/README.md) | v5 场景加载、数据划分与核查 | 任务一 |
+| [visualization](visualization/README.md) | 设备界面、性能上限、样本浏览与甘特图 | 任务一 |
+| [scenarios](scenarios/README.md)、[data](data/README.md) | v5 场景加载、增量生成、数据划分与核查 | 任务一 |
 | [基线](algorithms/baselines/README.md)、[启发式](algorithms/heuristics/README.md) | 规则策略与组合调度 | 预留 |
 | [强化学习](algorithms/rl/README.md)、[网络](algorithms/rl/networks/README.md)、[PPO](algorithms/rl/ppo/README.md) | 模型与训练 | 预留 |
 | [evaluation](evaluation/README.md) | 任务一场景加载、策略隔离和批量评测 | 公共 |
@@ -172,6 +200,22 @@ from simulator.wafer import Wafer, WaferQuality
 | [AGENTS.md](AGENTS.md)、[PR 模板](.github/pull_request_template.md) | 协作规范与评审 | 公共 |
 
 ## 强化学习适配层
+
+### 选择训练起点
+
+从 `rl_adapter.training` 导入 `TrainingEnv`，每个采样环境单独创建 `t = TrainingEnv()`。调用 `obs, info = t.reset(...)`，再用 `t.adapter` 选动作、`t.step(selected)` 推进。
+
+| 模式 | 从哪里开始 | 示例 |
+| --- | --- | --- |
+| `empty` | 从 0 秒空机开始，默认 25 片 | `t.reset(mode="empty")` |
+| `expert` | 指定调度算法运行到指定秒数，保留在制片、在途动作和设备计时 | `t.reset(mode="expert", policy="visualization.policy:choose", start_time=980)` |
+| `random` | 随机选择训练场景、示范策略与中间决策时刻。默认从 [2,530 个无故障起点](docs/task1-starts.md)抽取一条组合 | `t.reset(mode="random", seed=42)` |
+
+首版故障训练用 `t = TrainingEnv(pm_faults=True)`。三种模式都使用 [PM 训练集](docs/task1-pm-faults.md)的 4,096 批，`random` 在线抽样并预运行。指定 `scenario="train_0000_control"`、`mode="expert"`、`policy="visualization.policy:choose"`、`start_time=62` 可直接接管加工中断现场。接手后勿再调用 `t.adapter.reset()` 或 `run_episode()`，两者都会从 0 秒重开。见[完整接手示例](docs/task1-rl-adapter.md#选择训练起点)和[本地数据包目录](data/dataset/README.md)。
+
+V2 在线预运行改用 `TrainingEnv(dataset="outputs/task1_pm_v2", pm_faults=True)`，上例接管时刻改为 `709`。若已解压 `outputs/task1_recovery_128.zip`，可用 `TrainingEnv(starts="outputs/task1_recovery").reset(mode="random", start_id="train_0000_r04")` 复现第 789 秒两片晶圆都已回盒的现场。正式接管时保留 `TrainingEnv` 实例。见[702 个恢复起点和逐步示范](docs/task1-recovery.md)。
+
+### 直接操作适配器
 
 ```python
 from environment import ClusterToolEnv

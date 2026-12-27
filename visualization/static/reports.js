@@ -12,8 +12,8 @@ function scenarioLabel(f) {
 }
 export function rememberRun(f) {
   if(!f.steps && !f.intervened) return;
-  const {status,time,metrics}=f;
-  previousRuns.unshift({scenario:scenarioLabel(f),policy:f.policy_title,seed:f.seed,result:{status,time,metrics}});
+  const {status,time,metrics,limits}=f;
+  previousRuns.unshift({scenario:scenarioLabel(f),policy:f.policy_title,seed:f.seed,result:{status,time,metrics,limits}});
 }
 export function filters(f) {
   const options = Object.keys(f.wafers).map(id=>`<option>${esc(id)}</option>`);
@@ -88,8 +88,133 @@ export function barTip(index) {
 const table=(headers,rows)=>`<table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>`
   +rows.map(r=>"<tr>"+r.map(v=>`<td>${esc(v??"—")}</td>`).join("")+"</tr>").join("")+"</tbody></table>";
 
+// 提示按钮保持在原节点上，播放期间刷新数值不会打断键盘焦点或轻触。
+const limitHelp=$("limitHelp");
+let helpSource, pinned=false, closeTimer;
+function hideLimitHelp() {
+  clearTimeout(closeTimer);
+  limitHelp.hidden=true;
+  helpSource=null;
+  pinned=false;
+}
+function placeLimitHelp() {
+  if(!helpSource) return;
+  const r=helpSource.getBoundingClientRect();
+  if(r.bottom<0 || r.top>innerHeight) return hideLimitHelp();
+  const spaceBelow=innerHeight-r.bottom-18, spaceAbove=r.top-18;
+  limitHelp.style.maxHeight=Math.max(80,spaceBelow,spaceAbove)+"px";
+  const {offsetWidth:w,offsetHeight:h}=limitHelp;
+  const top=h<=spaceBelow?r.bottom+8:r.top-h-8;
+  limitHelp.style.left=Math.max(10,Math.min(r.left,innerWidth-w-10))+"px";
+  limitHelp.style.top=Math.max(10,Math.min(top,innerHeight-h-10))+"px";
+}
+function openLimitHelp(source) {
+  clearTimeout(closeTimer);
+  helpSource=source;
+  $("tip").hidden=true;
+  limitHelp.hidden=false;
+  placeLimitHelp();
+}
+function leaveLimitHelp() {
+  // 允许鼠标跨过锚点与说明之间的空隙，继续阅读。
+  clearTimeout(closeTimer);
+  if(!pinned && !helpSource?.querySelector(":focus-visible")) closeTimer=setTimeout(hideLimitHelp,150);
+}
+for(const source of document.querySelectorAll(".limit-source")) {
+  const button=source.querySelector("button");
+  source.onpointerenter=e=>{if(e.pointerType!=="touch") openLimitHelp(source);};
+  source.onpointerleave=leaveLimitHelp;
+  button.onfocus=()=>{if(button.matches(":focus-visible")) openLimitHelp(source);};
+  button.onclick=()=>{
+    if(pinned) return hideLimitHelp();
+    openLimitHelp(source);
+    pinned=true;
+  };
+}
+limitHelp.onpointerenter=()=>clearTimeout(closeTimer);
+limitHelp.onpointerleave=leaveLimitHelp;
+for(const event of ["pointerdown","focusin"]) {
+  document.addEventListener(event,e=>{
+    if(helpSource && !helpSource.contains(e.target) && !limitHelp.contains(e.target)) hideLimitHelp();
+  });
+}
+document.addEventListener("keydown",e=>{if(e.key==="Escape") hideLimitHelp();});
+document.addEventListener("scroll",e=>{
+  if(helpSource && e.target!==limitHelp) {
+    if(helpSource.querySelector(":focus-visible")) placeLimitHelp();
+    else hideLimitHelp();
+  }
+},true);
+window.addEventListener("resize",placeLimitHelp);
+window.addEventListener("hashchange",hideLimitHelp);
+
+function updateLimitHelp({limits:l,metrics:m}) {
+  const title=l.available?`无故障时，${m.total} 片至少需要 ${num(l.lower_s)} 秒`:"本批暂时无法估算";
+  const result=l.optimal?"同样条件下已有方案达到这个时间，已证明最优。":
+    l.feasible_s!=null?`已有方案用 ${num(l.feasible_s)} 秒完成。能否再缩短到 ${num(l.lower_s)} 秒仍未知。`:
+    "暂无同条件的已验证用时。设备之间可能互相等待，实际用时可能更长。";
+  const html=`<strong>${title}</strong>
+    <p>FIFO 决定先做哪一片。理论值只看这批晶圆的工序和设备能力，换调度算法不会改变它。</p>
+    ${l.available?`<div><span>按 TMA 估算 <b>${num(l.arm_s)} 秒</b></span><span>按加工腔估算 <b>${num(l.pm_s)} 秒</b></span></div>
+      <p>每片要由 TMA 搬运三次，加工腔每做完一片都要清洁。不同设备可以同时工作，但整批完工要满足两项限制，所以取较长的时间。</p>
+      <p>${result}</p>`:`<p>${esc(l.reason)}</p>`}
+    ${l.observed_fault && l.available?"<p>本次已发生故障，仅保留无故障参考。</p>":""}`;
+  if(limitHelp.innerHTML!==html) limitHelp.innerHTML=html;
+  placeLimitHelp();
+}
+
+function limitsStrip(f) {
+  const l=f.limits;
+  $("limitStrip").hidden=false;
+  $("stripTitle").textContent=l.observed_fault?"无故障参考":"性能上限";
+  $("stripTime").textContent=l.available?num(l.lower_s)+" s":"—";
+  const details=l.available?[
+    `批次上限 <b>${l.batch_wph.toFixed(2)} WPH</b>`,
+    `稳态上限 <b>${l.steady_wph.toFixed(2)} WPH</b>`,
+    l.gap!=null?`比理论值多用 <b>${pct(l.gap)}</b>`:
+      l.feasible_s!=null?`${l.optimal?"已证最优":"已验证用时"} <b>${num(l.feasible_s)} s</b>`:null
+  ]:[esc(l.reason)];
+  $("stripMetrics").innerHTML=details.filter(Boolean).map(d=>`<span>${d}</span>`).join("");
+}
+
+function limitsPanel(f) {
+  const l=f.limits, m=f.metrics;
+  $("limitNotes").hidden=!l.available;
+  $("limitLabel").textContent=l.observed_fault?"已发生故障 · 仅供无故障参考":"无故障基准 · 全批良品";
+  $("limitValues").hidden=!l.available;
+  $("floorTime").textContent=l.available?num(l.lower_s)+" s":"—";
+  if(!l.available) {
+    $("floorBar").style.width="0";
+    $("limitRuns").textContent="";
+    $("limitExplanation").textContent=l.reason;
+    return;
+  }
+  const rows=[];
+  if(l.feasible_s!=null) rows.push([l.optimal?"已证最优":"已验证用时",l.feasible_s,"verified"]);
+  const valid=l.gap!=null;
+  rows.push([m.makespan_s==null?"当前已用":"本次用时",m.makespan_s??m.elapsed_s,valid?"run":"partial"]);
+  const max=Math.max(l.lower_s,...rows.map(r=>r[1]));
+  $("floorBar").style.width=100*l.lower_s/max+"%";
+  $("limitRuns").innerHTML=rows.map(([label,value,kind])=>`<div class="limit-bar">${label}
+    <div class="track"><div class="${kind}" style="width:${100*value/max}%"></div></div>
+    <b>${num(value)} s</b></div>`).join("");
+  const reason=l.observed_fault?"记录含故障":m.damaged_count||m.residence_violation_count?"存在损坏或违规":
+    f.status==="ready"?"待整批完工":"未全批合格";
+  const note=l.optimal?"仿真已达到这个用时，证明这批无法再缩短。":
+    l.feasible_s!=null?`相同条件下，已有方案用 ${num(l.feasible_s)} 秒完成仿真。理论值能否达到仍未知。`:
+    "实际调度可能需要更久。";
+  $("limitExplanation").textContent=`整批至少需要 ${num(l.lower_s)} 秒。${note}`;
+  $("limitValues").innerHTML=`
+      <div>批次吞吐上限<strong>${l.batch_wph.toFixed(2)}</strong>WPH</div>
+      <div>稳态吞吐上限<strong>${l.steady_wph.toFixed(2)}</strong>WPH</div>
+      <div>比理论值多用<strong>${valid?pct(l.gap):"—"}</strong>${valid?num(m.makespan_s-l.lower_s)+" 秒":reason}</div>
+    `;
+  $("limitMath").textContent=`按 TMA 搬运限制，整批至少需要 ${num(l.arm_s)} 秒。按加工腔限制，整批至少需要 ${num(l.pm_s)} 秒。两个条件都要满足，所以取较长的 ${num(l.lower_s)} 秒。`;
+}
+
 function benchmark() {
   const f=frame, m=f.metrics;
+  limitsPanel(f);
   $("origin").textContent=`${f.policy_title}　·　${f.policy}　·　seed ${f.seed}　·　${f.steps} 次决策`;
   const data=[
     ["总体完工时间",m.makespan_s==null?"未完工":num(m.makespan_s)+" s"],["良品吞吐率",m.wph.toFixed(2)+" WPH"],
@@ -115,12 +240,14 @@ function benchmark() {
   $("clear").hidden=!n&&!previousRuns.length;
   $("summary").textContent=`本页历史 ${previousRuns.length} 条`+(n?` · 导入 ${n} 条，未正常结束 ${failed} 条（${pct(failed/n)}）`:"");
   const rows=[{scenario:scenarioLabel(f),policy:f.policy_title,seed:f.seed,result:f},...previousRuns,...comparisons];
-  $("comparison").innerHTML=table(["来源","场景","策略","Seed","状态","已用 (s)","良品","工期 (s)","WPH","损坏","违规","超时 (s)"],
+  $("comparison").innerHTML=table(["来源","场景","策略","Seed","状态","已用 (s)","良品","工期 (s)","理论最短用时 (s)","比理论值多用","WPH","损坏","违规","超时 (s)"],
     rows.map(({scenario,policy,seed,result:r},i)=>{
       const m=r.metrics;
       const source=!i?"当前":i<=previousRuns.length?"历史":"导入";
       return [source,scenario,policy,seed,r.status==="ready"?"未完工":r.status,num(m?.elapsed_s??r.time),
         m?m.completed+"/"+m.total:"—",num(m?.makespan_s),
+        source==="导入"||r.limits?.observed_fault?"—":num(r.limits?.lower_s),
+        source!=="导入"&&r.limits?.gap!=null?pct(r.limits.gap):"—",
         m?.wph?.toFixed(2),m?.damaged_count,m?.residence_violation_count,num(m?.residence_overtime_s)];
     }));
 }
@@ -142,6 +269,8 @@ function showLogs() {
 }
 export function showReports(f,tab) {
   frame=f;
+  if(tab==="monitor") limitsStrip(f);
+  if(tab==="monitor" || tab==="benchmark") updateLimitHelp(f);
   full=tab==="gantt";
   if(!full && tab!=="monitor") {
     if(tab==="benchmark") benchmark();
@@ -152,7 +281,7 @@ export function showReports(f,tab) {
   $("saveChart").hidden=$("chartKey").hidden=!full;
   drawChart();
 }
-function csv(rows) {
+export function csv(rows) {
   return "\ufeff"+rows.map(row=>row.map(value=>{
     let s=String(value??"");
     if(typeof value==="string" && /^[=+\-@\t\r]/.test(s)) s="'"+s;
@@ -173,6 +302,9 @@ export function download(type) {
   } else {
     filename="report.json"; contents=JSON.stringify(f,null,2); mime="application/json";
   }
+  saveFile(filename,contents,mime);
+}
+export function saveFile(filename,contents,mime) {
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([contents],{type:mime+";charset=utf-8"}));
   a.download=filename;

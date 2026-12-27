@@ -1,6 +1,11 @@
 # 数据集管理
 
-当前任务一使用 [dataset/v5](dataset/v5/README.md)。原始 pool 和 events 各有三个划分，由 [V5Dataset](../scenarios/README.md) 按编号关联并转成以下格式。原始数组不能直接传给 `--scenario`。
+本次 [PM 增强包 V2](../docs/task1-pm-v2.md) 为 5,632 批生产输入分别提供无故障和单、双 PM 故障场景。沿用首版 5,120 批普通输入，另增 512 批独立测试输入。训练、验证、测试与压力集的统计、路径和[恢复示范](../docs/task1-recovery.md)用法见[数据集更新说明](dataset/README.md)。
+
+早期的两个本地版本分别保存，均可通过统一入口创建独立环境。
+
+- [v5](dataset/v5/README.md) 的 pool 和 events 各有三个划分，由 [V5Dataset](../scenarios/README.md) 按编号关联。原始数组不能直接传给 `--scenario`。
+- [V5.3 本地重建版](dataset/v53_local/ANALYSIS.md) 按场景和模式拆分文件，配套独立设备配置。适合补测同类腔全停、长批次和逐腔工时差异。接入方式及与 v5 的重复范围见核查报告。
 
 每个批次用版本 1 JSON 表示。参见[有效样本](../tests/fixtures/task1_mixed.json)和[场景加载器](../evaluation/scenario.py)。
 

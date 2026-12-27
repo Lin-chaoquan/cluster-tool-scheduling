@@ -38,6 +38,52 @@ assert any(c["command"] == ("PICK", "LL-A") for c in info["candidates"]["TMA"])
 
 第 25 秒 W01 已到真空侧，W02 仍在 FOUP。默认朝向下 TMA 可以取片。单片提前发运通过 `LOAD_LAST` 指定，切压由设备交接触发。
 
+### 选择训练起点
+
+[TrainingEnv](../rl_adapter/training.py) 在一次 `reset` 中完成新建、预运行和接手。它保留加工进度、在途动作、清洁、退片和驻留计时。策略只接收当前可见信息。下面的示例使用[单 PM 故障包](task1-pm-faults.md)，从仓库根目录运行。
+
+```python
+from rl_adapter.training import TrainingEnv
+from run_simulation import select_actions
+from visualization.policy import choose
+
+t = TrainingEnv(pm_faults=True)
+obs, info = t.reset(mode="expert", scenario="train_0000_control",
+                    policy=choose, start_time=62)
+assert t.start_time_s == 62
+assert t.initial_metrics["processing_interruptions"] == 1
+selected = select_actions(t.adapter, obs, info, choose)  # 此处可替换为学习策略
+obs, _, done, blocked, info = t.step(selected)
+assert info["dt"] == info["time"] - 62
+```
+
+在这批 16 片中，参考策略将 W01 送入 PM1，第 45 秒开工。第 62 秒加工中断，剩余工时 50 秒。接手时必须按候选安排退片，先回盒才可重投。重投执行所选加工腔完整工时。若想用仓库内的单片样本试跑，可改用 `TrainingEnv()` 和 `scenario="tests/fixtures/task1_pm_fault.json"`。
+
+| 模式 | `reset` 参数及接手规则 |
+| --- | --- |
+| `empty` | `t.reset()` 从 0 秒开始。默认 25 片，清单模式下可指定 `scenario` 为训练场景编号，省略时随机抽一批 |
+| `expert` | 传入可信五参数回调或 `policy="visualization.policy:choose"`，以及非负、有限的 `start_time` 绝对秒数。可停在两个事件之间，例如 61.75 秒。接手时可对闲置头做一次定时决策，忙碌头继续原动作 |
+| `random` | `t.reset(mode="random", seed=42)` 可复现抽样。省略 `seed` 时沿用采样器的随机序列。随机策略本身如有可变状态或独立随机数，须单独管理 |
+
+**两种随机来源**
+
+1. `TrainingEnv()` 默认从 `outputs/task1_starts` 的 [2,530 个起点](task1-starts.md)均匀抽一行，场景、示范策略和时刻已配套。可改用 `TrainingEnv(starts=目录)`。给 `reset(mode="random", start_id="train_3642_05")` 可复现第 1,179 秒、4 片良品已回盒、7 片在制的现场。此时 `t.start_id` 标识该行。回放使用示范原种子，只执行已发生的动作，不加载清单中的策略模块。
+2. `TrainingEnv(pm_faults=True)` 从 `outputs/task1_pm_faults` 在线抽样。`TrainingEnv(dataset="outputs/v53_study/extra")` 则对无故障包在线抽样。可同时给 `pm_faults=True` 和自定义 `dataset` 指向其他同格式故障目录。只抽 train，均匀选择批次和预运行策略，再从 1–128 中均匀抽取预运行步数，达到后取第一个有在制片和实际操作可选的决策点。策略默认从 `visualization.policy:choose` 和 `visualization.baselines:spt` 中抽取，可用 `policies=(choose,)` 指定。故障按仿真时钟发生，接手时可能尚未发生、正在处理或已恢复。抽样不查看未来故障或完工成绩。
+
+**单、双 PM 增强包**　在线抽样用 `TrainingEnv(dataset="outputs/task1_pm_v2", pm_faults=True)`。用[双故障样本](task1-pm-v2.md)接管时，将上例时刻改为 709 秒。使用 `TrainingEnv(dataset="outputs/task1_extra_v2")` 可从空机跑同批普通版。两者均只从 train 取样。验证、测试和压力场景留给独立评估。
+
+针对退片、回盒和重投，可从[已核验的恢复示范](task1-recovery.md)恢复现场。以下是第二片刚回盒的决策点，省略 `start_id` 时从 702 个训练起点中随机选一个。清单字段、阶段名和后续动作均不得作为在线输入。
+
+```python
+t = TrainingEnv(starts="outputs/task1_recovery")
+obs, info = t.reset(mode="random", start_id="train_0000_r04")
+assert info["time"] == 789 and set(obs["reentry_ids"]) == {"W04", "W05"}
+```
+
+**输入与计分**　不指定在线目录时，`empty` 和 `expert` 支持默认演示批次、无故障增量包中的 train 编号，或自行提供版本 1 字典或文件和可选 `config`。自备场景由调用方隔离训练和评估数据。清单模式只接受 train 编号及配套配置。到达目标前已经完工、受阻或超过 10,000 步会报错，保留上次成功接手的环境。
+
+每次成功初始化后重新取 `t.adapter`。初始 `info` 仅有 `time`、`seed`、`rules`、`progress`、`candidates` 和 `action_mask`。不要再调用 `t.adapter.reset()` 或 `run_episode()`，否则将重开整批。奖励只用接手后每步的 `dt`、`interval`。统计新增损坏或中断时扣除 `t.initial_metrics` 中已有的数量。完工后按 `makespan_s - t.start_time_s` 计算剩余用时，并单独检查全批良品、驻留和受阻。场景编号、起点编号、历史记录和未来计划均不得传入模型。
+
 ## 2　状态与行号
 
 使用 [v5 批次](../scenarios/README.md) 时，下面字段和掩码不变。例如 `train_000_joint` 初始 F 为 `[[9,9,0],[10,10,0]]`。设备配置可在 `info["rules"]` 中核对，LL 的 switch_s 可为统一秒数、按压力变化或按腔的映射。LL 特征仍记录实际剩余切压时间。不要把样本编号、运行模式或预设故障表拼入模型输入。

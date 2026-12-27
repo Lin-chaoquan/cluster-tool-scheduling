@@ -9,6 +9,10 @@ __pycache__/
 /data/dataset/v5/raw/
 /data/dataset/v5/pool/
 /data/dataset/v5/events/
+/data/dataset/v53_local/*
+!/data/dataset/v53_local/ANALYSIS.md
+/data/test/*
+!/data/test/README.md
 /models/*
 !/models/README.md
 !/models/normal/

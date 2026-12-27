@@ -15,6 +15,31 @@
 5. 使用 `uv sync --locked` 安装依赖。先跑模块 README 中的测试，再跑全量测试。修改依赖同步 pyproject.toml 和 uv.lock。PR 中列出验收命令、结果及对旧实验的影响。
 6. 按路径暂存，检查 `git diff --cached --stat` 和 `git diff --cached --check`。排除本机凭据、权重、大型数据和运行产物。获得推送授权后推送自己的分支，按 PR 模板请求相关同伴评审，核对 regression 结果。冲突时保留双方有效改动并重测，不强推共享分支。
 
+## 任务一可视化工作台
+
+在仓库根目录用 Python 3.12 运行 `uv sync --locked`，再运行 `uv run --locked python -m visualization`。终端保持运行，浏览器打开 <http://127.0.0.1:8765/>，用 Ctrl+C 停服务。默认演示 25 片，停在 980 秒。加 `--start 0` 从空机开始，端口占用时用 `--port 8766` 并改访问相同端口。
+
+1. 在“设备监控”选择调度算法，单步、运行或快进。点 PM 查看工时或注入当前故障。切换策略会从 0 秒重跑，先导出需要保留的轨迹。原生版本 1 样本可用 `uv run --locked python -m visualization --scenario tests/fixtures/task1_mixed.json --start 0`。自有策略通过 `--policy 模块:choose` 注册，独立设备文件用 `--config`。
+2. 点击“性能上限”进入 Benchmark。“理论最短用时”表示整批至少需要多少秒，实际可能更久。“已验证用时”表示已有方案在相同条件下仿真跑出的成绩。仅在未观察到故障、整批合格且无驻留违规时比较本次用时和理论值。禁止读取未来故障或把展示用估算传给策略。
+3. “数据集”按清单浏览 `outputs/v53_study/extra`。点击“训练集”查看批次大小、配方组合和工时差异。点“生成算法”→“查看同源四种场景”比较变体。默认目录下另有 `outputs/task1_pm_faults` 时，在同一条样本点“无故障仿真”和“PM 故障仿真”独立运行。自定义路径用 `--dataset 目录 --pm-dataset 配对目录`。预览和导出只显示无故障输入。悬停或聚焦“理论最短用时”查看计算方法。见[生成算法](docs/task1-extra-dataset.md)与[故障核验](docs/task1-pm-faults.md)。
+4. 改动工作台先运行 `uv run --locked python -m unittest discover -s visualization -t . -v`，再跑全量回归。操作、模型接入与导出见[工作台说明](visualization/USAGE.md)。
+
+使用 [V2 单、双 PM 包](docs/task1-pm-v2.md)时，在仓库根目录按原路径解压 `outputs/task1_pm_v2_5632_pairs.zip`，运行 `uv run --locked python -m visualization --pm-v2 --port 8767`。打开[数据集](http://127.0.0.1:8767/#dataset)，筛选训练、验证、测试或压力场景，对照两种仿真。用 `uv run --locked python -m scenarios.audit_pm_v2` 复核两包。只用 train 训练，validation 选型，策略冻结后再评测 test 和 stress。一个评测来源包含四个相关变体。
+
+## 任务一训练起点
+
+从 `rl_adapter.training` 导入 `TrainingEnv`，每个采样器独立创建 `t = TrainingEnv()`。使用 `obs, info = t.reset(...)` 选择一种模式。
+
+| 模式 | 接手规则 |
+| --- | --- |
+| `empty` | 从空机 0 秒开始。`t.reset()` 默认使用 25 片演示批次 |
+| `expert` | 指定可信策略和绝对秒数，如 `t.reset(mode="expert", scenario="train_0000_control", policy="visualization.policy:choose", start_time=62)`。保留正在进行的动作、清洁和驻留计时 |
+| `random` | `t.reset(mode="random", seed=42)` 抽取训练场景、示范策略和中间决策点。默认回放 `outputs/task1_starts` 的已核验组合，指定 `start_id` 可精确复现。设置 `dataset` 或 `pm_faults=True` 时从 train 在线抽取场景、策略并预运行到随机决策点 |
+
+首版 PM 故障训练用 `TrainingEnv(pm_faults=True)`。仅在仿真器中装载故障计划，禁止将清单、故障时刻、未来恢复、示范动作或场景编号传给策略。接手后用 `a = t.adapter` 选择动作，`t.step(selected)` 推进。不要再调用 `a.reset()` 或 `run_episode()`。只累计接手后的奖励，按 `t.initial_metrics` 区分原有损坏和新增损坏。见[训练接手](docs/task1-rl-adapter.md#选择训练起点)。改动后先运行 `uv run --locked python -m unittest tests.test_training tests.test_generate_starts tests.test_generate_pm_faults -v`。
+
+V2 故障训练用 `TrainingEnv(dataset="outputs/task1_pm_v2", pm_faults=True)`，普通对照用 `TrainingEnv(dataset="outputs/task1_extra_v2")`。解压 [恢复示范](docs/task1-recovery.md)后，`t = TrainingEnv(starts="outputs/task1_recovery")` 配合 `t.reset(mode="random", start_id="train_0000_r01")` 从第 588 秒接管。省略编号可随机抽取。改动 V2 后加跑 `uv run --locked python -m unittest tests.test_generate_extra_v2 tests.test_generate_pm_v2 tests.test_audit_pm_v2 tests.test_generate_recovery -v`。
+
 ## 任务一 DES 与强化学习接入
 
 先读 [交接手册](docs/des-handover.md) 和 [逐列特征、动作与区间字段](docs/task1-rl-adapter.md)。Python 3.12，在根目录执行 `uv sync --locked`。运行 `uv run --locked python run_simulation.py` 仅输出默认 25 片初始帧。接入可信模块后用 `uv run --locked python run_simulation.py --policy my_policy:choose`。固定路线留在 tests，不引入生产入口。

@@ -7,10 +7,13 @@ from tempfile import TemporaryDirectory
 
 from evaluation.benchmark import main as benchmark
 from evaluation.scenario import make_env
-from run_simulation import main
+from rl_adapter import RLAdapter
+from run_simulation import main, run_episode
 from simulator.config import load_config
+from visualization.policy import choose
 
 CASE = Path(__file__).parent / "fixtures" / "task1_mixed.json"
+PM_CASE = CASE.with_name("task1_pm_fault.json")
 
 
 class EvaluationTests(unittest.TestCase):
@@ -44,6 +47,49 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(first.reset(), second.reset())
             self.assertEqual(first.step({}, next_decision_at=10)[-1]["time"], 8)
             self.assertEqual(second.get_metrics()["elapsed_s"], 0)
+
+    def test_pm_fault_hidden_until_interruption_return_and_recovery(self):
+        env = make_env(PM_CASE)
+        normal = make_env(dict(json.loads(PM_CASE.read_text(encoding="utf-8")), faults=[]))
+        self.assertEqual(env.reset(), normal.reset())
+        for t, commands in [
+            (25, {"EFEM": ("LOAD", "A")}), (30, {"TMA": ("PICK", "LL-A")}),
+            (40, {"TMA": ("ROTATE", "PM1")}), (45, {"TMA": ("PLACE", "PM1")}), (61, {}),
+        ]:
+            self.assertEqual(env.step(commands, next_decision_at=t), normal.step(commands, next_decision_at=t))
+        self.assertEqual(env.get_logs(), normal.get_logs())
+        self.assertEqual(env.get_wafer_history()["W01"]["processing_started_at_s"], 45)
+        obs, _, _, _, info = env.step({}, next_decision_at=100)
+        self.assertEqual((info["reason"], info["time"]), ("fault", 62))
+        self.assertTrue(obs["reentry"]["W01"]["return_required"])
+        self.assertEqual(obs["reentry"]["W01"]["remaining_processing_s"], 50)
+        for t, commands in [
+            (67, {"TMA": ("PICK", "PM1")}), (77, {"TMA": ("ROTATE", "LL-B")}),
+            (92, {"TMA": ("PLACE", "LL-B")}), (96, {"EFEM": ("EXIT", None)}),
+        ]:
+            obs, *_ = env.step(commands, next_decision_at=t)
+            self.assertNotIn(("RELOAD", "W01"), env.get_actions()["EFEM"])
+        obs, *_ = env.step({}, next_decision_at=97)
+        self.assertEqual(obs["devices"]["FOUP"]["reentry_wafer_ids"], ["W01"])
+        self.assertIn(("RELOAD", "W01"), env.get_actions()["EFEM"])
+        self.assertEqual(env.get_metrics()["fault_returns"], 1)
+        obs, _, _, _, info = env.step({}, next_decision_at=300)
+        self.assertEqual((info["reason"], info["time"]), ("recovery", 262))
+        self.assertEqual(obs["devices"]["PM1"]["remaining_time_s"], 50)
+        obs, *_ = env.step({}, next_decision_at=312)
+        self.assertEqual(obs["devices"]["PM1"]["state"], "IDLE")
+
+    def test_overlapping_stops_return_twice_and_recover_out_of_order(self):
+        env = make_env(CASE.with_name("task1_two_pm_faults.json"))
+        result = run_episode(RLAdapter(env), choose)
+        m = result["metrics"]
+        self.assertTrue(m["all_successful"])
+        self.assertEqual((m["completed"], m["processing_interruptions"], m["fault_returns"],
+                          m["residence_violation_count"]), (5, 2, 2, 0))
+        events = [(e["time"], e["device_id"], e["event"]) for e in env.get_logs()
+                  if e["event"] in ("fault", "recovery")]
+        self.assertEqual(events, [(95, "PM1", "fault"), (135, "PM2", "fault"),
+                                  (150, "PM2", "recovery"), (395, "PM1", "recovery")])
 
     def test_invalid_inputs(self):
         with TemporaryDirectory() as folder:

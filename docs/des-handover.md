@@ -48,6 +48,10 @@ assert any(r["command"] == ("PICK", "LL-A") for r in info["candidates"]["TMA"])
 
 ## 3　接入模型
 
+**中途交接**　用 [TrainingEnv](task1-rl-adapter.md#选择训练起点) 的 `empty`、`expert`、`random` 分别从空机、指定策略运行到指定秒数、随机决策点开始。`TrainingEnv(pm_faults=True)` 只从首版 PM 故障包的训练划分取样。接手后直接用 `t.adapter` 选动作并用 `t.step` 推进，避免第二次重置。按 `t.initial_metrics` 区分已有损坏和接手后新增损坏。
+
+[V2 单、双 PM 故障](task1-pm-v2.md)用 `TrainingEnv(dataset="outputs/task1_pm_v2", pm_faults=True)`。训练集以外的三个划分留给评估。用 `t = TrainingEnv(starts="outputs/task1_recovery")` 和 `t.reset(mode="random", start_id="train_0000_r04")` 可以接管[两片已回盒的现场](task1-recovery.md)。恢复只重放该时刻之前的指令，未来动作、故障与标签均不进入在线策略。
+
 **任务一 v5 批次**　从 `scenarios.v5_loader` 导入 `V5Dataset`，用 `env = V5Dataset("train").make_env("train_000_joint", "resume")` 替换默认环境构造。再创建 `RLAdapter(env)`。按批次创建环境，执行 reset 会保留该批次配置。LL 列顺序是工程假设，复现实验时记录所选解释。见[加载和抽样](../scenarios/README.md)。
 
 **推理和批次评估**　在可信的 `my_policy.py` 中提供 `choose(obs, actor, rows, mask, prefix) -> int`。用模型对当前执行器的每个候选行打分，屏蔽 `mask[i] == False` 的行后取最大值或采样，返回 Python 内置整数 `rows[i]["candidate_id"]`。只读使用入参。`prefix` 是本次已选择的执行器到编号的映射，可用于后续动作头的条件输入。

@@ -6,11 +6,12 @@ from environment.event_text import event_detail
 from evaluation.scenario import make_env
 from rl_adapter import RLAdapter
 from rl_adapter.schema import PM_IDS
-from run_simulation import select_actions
-from simulator.config import DEFAULT_CONFIG
-from simulator.devices import EFEM
+from run_simulation import advance_fragment
+from simulator.config import DEFAULT_CONFIG, load_config
+from simulator.events import EventKind
 from simulator.timing import add_seconds
 
+from .limits import estimate_limits
 from .policy import choose
 from .timeline import build_timeline
 
@@ -40,7 +41,12 @@ class Session:
         case = deepcopy(scenario if scenario is not None else self.case)
         adapter = RLAdapter(make_env(case, config=self.config), auto_wait=False)
         obs, info = adapter.reset(seed=self.seed)
+        # 只用生产输入和设备规则。预设故障表不可用于选择是否展示上限。
+        devices, _, _ = load_config(self.config)
+        limits = estimate_limits(case["recipes"], case["batch"], devices)
         self.case, self.adapter, self.obs, self.info = case, adapter, obs, info
+        self.limits = limits
+        self.observed_fault = False
         self.manual = set()
         self.intervened = False
         self.steps = self.cursor = 0
@@ -82,29 +88,7 @@ class Session:
             return status
         return "step_limit" if self.steps >= 10000 else "ready"
 
-    def _frame_limit(self, target):
-        """只在两个事件之间插入绘制帧。已知事件和发令后的最早交接均不能越过。"""
-        if target is None:
-            return None
-        visible = self.adapter.env.simulator.get_next_event_time_s()
-        if visible is not None and visible <= target:
-            return None  # 普通事件步，异常依然可能提前返回
-        if self.between_events:
-            return target
-        # 选择前先确定安全时间上界，使条件掩码、联合预检和 step 使用同一时刻。
-        for rows in self.info["candidates"].values():
-            for row in rows:
-                if row["action_type"] == "WAIT":
-                    continue
-                duration = (EFEM.transport_duration_s if row["action_type"] in ("LOAD", "RELOAD")
-                            else row["duration_s"])
-                target = min(target, add_seconds(self.info["time"], duration))
-        return target
-
     def _choose(self, obs, actor, rows, mask, prefix):
-        # 绘制帧不应让原本无后续事件的现场多出一次全等待的机会。
-        if self.info["progress"]["status"] != "pending_event":
-            mask = self.adapter.get_conditional_mask(actor, prefix)
         try:
             result = self.policy(obs, actor, rows, mask.copy(), prefix)
         except Exception as exc:
@@ -119,18 +103,11 @@ class Session:
         for _ in range(limit):
             if self.status != "ready" or target is not None and self.info["time"] >= target:
                 break
-            until = self._frame_limit(target)
-            selected = {}
-            if not self.between_events:
-                selected = select_actions(self.adapter, self.obs, self.info, self._choose,
-                                          next_decision_at=until)
+            was_between = self.between_events
+            self.obs, self.info, self.between_events = advance_fragment(
+                self.adapter, self.obs, self.info, self._choose, target=target, between_events=was_between)
+            if not was_between:
                 self.steps += 1
-            cursor = self.adapter.env.get_log_size()
-            self.obs, _, _, _, self.info = self.adapter.step(selected, next_decision_at=until)
-            self.between_events = until is not None and not any(
-                "actuator_id" not in e and e["event"] != "boundary"
-                for e in self.adapter.env.get_logs(cursor)
-            )
             if self.status == "blocked":
                 self.obs, _, _, _, self.info = self.adapter.step({})
 
@@ -138,13 +115,20 @@ class Session:
         env = self.adapter.env
         raw = env.observe()
         for entry in env.get_logs(self.cursor):
+            if entry["event"] == EventKind.FAULT:
+                self.observed_fault = True
             if entry["event"] != "boundary":
                 self.logs.append(dict(entry, detail=event_detail(entry)))
         self.cursor = env.get_log_size()
         if type(start) is not int or not 0 <= start <= len(self.logs):
             raise ValueError("日志游标无效")
+        metrics = env.get_metrics()
+        limits = dict(self.limits, observed_fault=self.observed_fault, gap=None)
+        if (limits["available"] and not self.observed_fault and metrics["all_successful"]
+                and not metrics["residence_violation_count"]):
+            limits["gap"] = metrics["makespan_s"] / limits["lower_s"] - 1
         result = dict(time=self.info["time"], status=self.status, steps=self.steps, policy=self.policy_id,
-                      progress=self.info["progress"], metrics=env.get_metrics(),
+                      progress=self.info["progress"], metrics=metrics, limits=limits,
                       devices=raw["devices"], reserved=raw["reserved"],
                       wafers=env.get_wafer_history(), manual=sorted(self.manual),
                       recipes=self.case["recipes"], rules=env.get_rules()["PM"],

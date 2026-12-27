@@ -34,6 +34,8 @@ nav .icon{width:18px;height:18px}
 #downloads{position:absolute;right:0;top:45px;min-width:174px;padding:6px;z-index:5;border-radius:12px;border:1px solid var(--edge);background:white;box-shadow:0 10px 30px #20345123}
 #downloads button{width:100%;justify-content:start}
 main{padding:25px 0 48px}
+/* 链接中的片段用于切换页面，直接打开时保留顶部导航和仿真控制。 */
+main>section{scroll-margin-top:100vh}
 .toolbar,.row,.pair,.device-title{justify-content:space-between}
 .toolbar{margin-bottom:20px;gap:15px;flex-wrap:wrap}
 .headline{gap:13px}
@@ -144,7 +146,7 @@ dialog p,#tip p{font-size:13px;line-height:1.65;color:var(--muted);margin:9px 0 
 #confirm .row{justify-content:flex-end;gap:12px}
 #toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#1c304c;color:#fff;padding:12px 20px;box-shadow:0 5px 18px #1e385335;border-radius:9px;z-index:20}
 @media(max-width:1200px){
-  .shell{width:95%}.bar{gap:14px}nav{margin-left:12px;gap:18px}
+  .shell{width:95%}.bar{gap:14px}nav{margin-left:3px;gap:14px}
   .stats>div{padding-left:14px;gap:10px}.stats>div>span{width:34px;height:34px}
   .stats strong{font-size:23px}.stats small{font-size:12px}.stats .icon{width:20px}
   .legend{gap:13px}.controls{gap:7px}
@@ -163,7 +165,7 @@ dialog p,#tip p{font-size:13px;line-height:1.65;color:var(--muted);margin:9px 0 
   #legend{font-size:12px;gap:11px}.panel-head{gap:10px;padding:12px 16px}
   .headline{gap:10px} h1{font-size:22px}
 }
-@media(max-width:800px){
+@media(max-width:880px){
   .shell{width:94%}.bar{height:auto;flex-wrap:wrap;padding-top:12px;gap:6px}
   nav{order:3;width:100%;justify-content:space-between;height:48px;margin:0;gap:4px;overflow:auto}
   .controls{flex-wrap:wrap}.controls button,.speed{padding:0 10px}
@@ -181,4 +183,131 @@ dialog p,#tip p{font-size:13px;line-height:1.65;color:var(--muted);margin:9px 0 
   #metrics{grid-template-columns:repeat(2,1fr)}#util>div{gap:6px}
   #query{width:100%;min-width:0}.headline{gap:8px}
   #settings button{padding:0 9px}
+}
+
+/* 无故障基准与实际工期分别着色，未完工时间始终为灰色。 */
+#limitStrip{display:flex;align-items:center;flex-wrap:wrap;gap:9px 26px;padding:8px 20px;margin:14px 0 18px;border-radius:8px;border:1px solid #d4e2fa;background:#edf4ff;color:#526784;font-size:13px;cursor:pointer}
+#limitStrip strong,#limitStrip a{color:#2459bf}
+#limitStrip a{margin-left:auto;text-decoration:none}
+#limitStrip a:hover{text-decoration:underline}
+#stripMetrics{display:contents}
+#limitStrip .limit-source{display:inline-flex;align-items:center;gap:3px}
+#limitStrip b{color:#183965;font-weight:600;margin-left:5px}
+#limitStrip:hover{background:#e3eeff}
+.limit-info{height:28px;min-width:28px;padding:0;gap:4px;cursor:help;border-radius:6px}
+.limit-info .icon{color:#3468c6;width:16px;height:16px}
+#limitHelp{position:fixed;z-index:11;width:min(368px,calc(100vw - 20px));overflow:auto;overscroll-behavior:contain;padding:15px 17px;background:white;border:1px solid #d6e0ee;border-radius:12px;box-shadow:0 10px 32px #1e385329;font-size:13px;line-height:1.65;color:#465e7c;overflow-wrap:anywhere}
+#limitHelp strong{font-size:15px;color:#17365f}
+#limitHelp p,#limitHelp div{margin-top:8px}
+#limitHelp div{display:flex;gap:4px 15px;flex-wrap:wrap;justify-content:space-between;background:#eff5ff;border-radius:6px;padding:7px 10px;color:#2a549a}
+#limitHelp p:last-child{padding-top:8px;border-top:1px solid var(--edge);color:#213d63}
+#limitPlot{display:flex;align-items:center;gap:36px;border-top:1px solid #edf1f7;padding:19px 24px;color:#4a607a;font-size:13px}
+.limit-bars{flex:1;min-width:280px}
+.limit-bars p{margin-top:14px;line-height:1.65;color:#536985}
+.limit-bar{display:grid;grid-template-columns:8em 1fr minmax(74px,auto);align-items:center;gap:15px}
+.limit-bar.limit-source{cursor:help}
+.limit-bar .limit-info{justify-self:start}
+#limitRuns .limit-bar{margin-top:13px}
+.limit-bar b{text-align:right;font-weight:600;color:#203756}
+.limit-bar .track{height:9px}
+.limit-bar .floor{background:#3973e5}
+.limit-bar .verified{background:#0ba284}
+.limit-bar .partial{background:#9eacc0}
+.limit-bar .run{background:#8163ce}
+.limit-values{display:grid;grid-template-columns:repeat(3,1fr);width:45%;text-align:center;color:var(--muted);font-size:12px}
+.limit-values>div{border-left:1px solid var(--edge)}
+.limit-values strong{display:block;color:#213655;font-size:24px;font-weight:600;margin:4px 0 2px}
+#limitNotes,#dsInspector details{border-top:1px solid #edf1f7;font-size:13px;color:#536985}
+#limitNotes{padding:0 24px}
+#limitNotes summary,#dsInspector summary{cursor:pointer;color:var(--blue);padding:13px 0;width:fit-content}
+#limitNotes p,#dsInspector details p{line-height:1.75;margin-bottom:9px;overflow-wrap:anywhere}
+#limitNotes p:last-child{margin-bottom:20px}
+
+/* 独立的数据集视图，浏览时暂停仿真。 */
+.view-data main>.toolbar,.view-data #stats,.view-data .menu,.view-data #warning{display:none}
+.muted,#dsMessage,#dsPager{color:var(--muted);font-size:13px}
+#dsMessage{margin-bottom:14px}
+#dsSplits{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
+#dsTest{margin-top:14px;color:#4f637e;font-size:13px;line-height:1.7}
+#dsSplits button{position:relative;height:auto;flex-direction:column;align-items:flex-start;gap:5px;padding:15px 24px;border-radius:0;color:#566880;font-size:13px}
+#dsSplits button+button{border-left:1px solid var(--edge)}
+#dsSplits strong{font-size:26px;color:#1a304c;line-height:1.15;font-weight:600}
+#dsSplits small{position:absolute;right:21px;bottom:18px;font-size:12px}
+#dsSplits [aria-pressed=true]{background:#eff5ff;box-shadow:inset 0 -3px var(--blue)}
+#dsSplits [aria-pressed=true],#dsSplits [aria-pressed=true] strong{color:#215cca}
+#dsTraining{padding:16px 22px;color:#4f637e;font-size:13px;line-height:1.7}
+#dsTraining h2,.ds-breakdown strong{color:#203756}
+#dsTraining h2 span{font-weight:400;color:var(--muted);font-size:13px;margin-left:10px}
+.ds-breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));gap:12px;margin:10px 0}
+.ds-breakdown strong{display:block;font-size:14px}
+#dsTraining p{border-top:1px solid var(--edge);padding-top:10px}
+.ds-grid{display:grid;grid-template-columns:45fr 55fr;gap:18px;margin-top:18px;align-items:start}
+.ds-grid>.panel{margin-top:0;min-width:0}
+.ds-tools{gap:9px;padding:15px 16px}
+#dsQuery{min-width:120px;flex:1}
+#dsTable tr[data-case]{cursor:pointer}
+#dsTable th,#dsTable td{padding:11px 14px}
+#dsTable td:first-child{padding:0 14px}
+#dsTable td button{padding:0;text-align:left;color:#244979;font-size:13px;height:36px}
+#dsTable .selected{background:#edf4ff;box-shadow:inset 3px 0 var(--blue)}
+#dsTable .selected button{color:#215cca;font-weight:600}
+.mix{display:flex;align-items:center;gap:10px}
+.mix span{width:55px;height:7px;background:#14ae95;overflow:hidden;border-radius:4px}
+.mix b{display:block;background:#5285ef;height:100%}
+#dsPager{display:flex;align-items:center;padding:10px 15px;gap:9px;border-top:1px solid #edf1f7}
+#dsPager button{padding:0 6px;height:30px}
+#dsInspector .panel-head{border-bottom:1px solid #edf1f7}
+#dsInspector h2{overflow-wrap:anywhere}
+.ds-body{padding:18px 22px}
+.ds-body .segments{width:fit-content;flex-wrap:wrap;gap:2px;margin-bottom:16px}
+.ds-body .segments button{height:30px;font-size:13px}
+.ds-facts{display:flex;gap:10px 22px;flex-wrap:wrap;align-items:center;font-size:13px;color:#52637b}
+.ds-facts b{font-size:20px;color:#183350}
+.ds-body h3{margin:22px 0 12px;font-size:14px}
+.ds-body h3 span{font-size:12px;font-weight:400;color:var(--muted);margin-left:8px}
+.matrix{border-collapse:separate;border-spacing:3px;font-size:12px}
+.matrix th,.matrix td{text-align:center;padding:7px 4px;border:none;width:10%;border-radius:5px}
+.matrix th{color:#526982;background:#f4f7fc}
+.matrix thead tr:first-child th:nth-child(2){background:#e6eeff;color:#2258ad}
+.matrix thead tr:first-child th:nth-child(3){background:#e4f6f2;color:#107764}
+.matrix td{color:#a2b0c2;background:#f5f7fa}
+.matrix .usable{color:#204779;background:#eaf2fe;font-weight:600}
+.matrix td:nth-child(n+6).usable{color:#146657;background:#ecf9f5}
+.matrix .changed{color:#965213;background:#ffedce;font-weight:700}
+.ds-change{line-height:1.7;color:#526984;font-size:13px;margin:10px 0 16px}
+.ds-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:15px}
+.ds-actions a{display:inline-flex;align-items:center;border-radius:8px;text-decoration:none;height:37px}
+.ds-body pre,.method-steps code{display:block;max-height:260px;overflow:auto;padding:12px 16px;background:#f5f8fc;color:#304975;border-radius:8px;font:13px/1.65 Consolas,monospace}
+.method-steps{display:grid;grid-template-columns:repeat(3,1fr);padding:0;list-style:none;counter-reset:step;margin:0}
+.method-steps li{counter-increment:step;padding:22px 25px;border-top:1px solid #edf1f7;min-width:0}
+.method-steps h3:before{content:counter(step,decimal-leading-zero);color:var(--blue);font-size:14px;margin-right:10px}
+.method-steps p,.method-footer{line-height:1.8;font-size:14px;color:#4f637e;margin-top:10px}
+.method-steps code{margin-top:12px;white-space:normal}
+.method-footer{font-size:13px;margin:0 24px;border-top:1px solid var(--edge);padding:16px 0}
+@media(max-width:1190px){
+  #dsSplits small{position:static}
+  .ds-grid{grid-template-columns:46fr 54fr}
+  .ds-body{padding:16px}.mix span{width:35px}#dsTable th,#dsTable td{padding:10px}
+}
+@media(max-width:990px){
+  .ds-grid{grid-template-columns:1fr}
+  .method-steps{grid-template-columns:repeat(2,1fr)}
+  #limitPlot{flex-direction:column;align-items:stretch;gap:20px}
+  .limit-values{width:auto}.limit-values>div:first-child{border-left:none}
+  #limitStrip{gap:8px 16px;padding:10px 14px}
+  .mix span{width:70px}
+}
+@media(max-width:620px){
+  #limitStrip .limit-info{height:34px;min-width:34px}
+  #dsSplits{grid-auto-flow:row;grid-template-columns:repeat(2,1fr)}
+  #dsSplits.with-test button:first-child{grid-column:1/-1}
+  #dsSplits button{padding:12px 15px}
+  #dsSplits strong{font-size:22px}
+  .method-steps{grid-template-columns:1fr}.method-steps li{padding:16px}
+  #limitPlot{padding:15px}.limit-values strong{font-size:20px}
+  .limit-bars{min-width:0}.limit-bar{gap:7px}.mix span{display:none}
+  #dsTable th,#dsTable td,#dsTable td:first-child{padding:7px 6px;font-size:12px}
+  #dsTable td button{height:auto;font-size:12px}
+  #dsInspector h2{font-size:15px}
+  .ds-facts{gap:8px}.ds-body .segments button{padding:0 9px}
 }

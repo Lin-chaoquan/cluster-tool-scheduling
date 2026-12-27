@@ -1,7 +1,9 @@
 import { $,esc,num,pct,pms,deviceInfo,showTool,animate } from "./tool.js";
 import { filters,showReports,barTip,legend,download,rememberRun } from "./reports.js";
+import { showDataset } from "./dataset.js";
 
 const paths={
+  database:"M4 6a8 3.5 0 1 0 16 0a8 3.5 0 1 0-16 0M4 6v12a8 3.5 0 0 0 16 0V6M4 12a8 3.5 0 0 0 16 0",
   info:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.4",
   layout:"M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   gantt:"M3 3v18h18M7 6h8M11 11h9M7 16h5",
@@ -76,17 +78,31 @@ $("strategy").onchange=async()=>{
 const buttons=[...document.querySelectorAll("nav button")];
 function switchTab(name) {
   tab=name;
+  const data=tab==="dataset";
+  if(data) {pause();showDataset();}
+  document.body.classList.toggle("view-data",data);
   for (const b of buttons) {
     b.classList.toggle("active",b.dataset.tab===tab);
+    b.setAttribute("aria-pressed",String(b.dataset.tab===tab));
     if(b.dataset.tab===tab) $("status").previousElementSibling.textContent=b.textContent;
   }
-  for (const id of ["monitor","benchmark","events"]) $(id).hidden=tab!==id;
+  for (const id of ["monitor","benchmark","events","dataset"]) $(id).hidden=tab!==id;
   $("schedule").hidden=tab!=="monitor" && tab!=="gantt";
+  $("limitStrip").hidden=tab!=="monitor" || !f;
   $("tip").hidden=true;
   if(f) render();
 }
-for(const b of buttons) b.onclick=()=>switchTab(b.dataset.tab);
-$("viewChart").onclick=()=>{switchTab("gantt"); window.scrollTo(0,0);};
+for(const b of buttons) b.onclick=()=>{location.hash=b.dataset.tab;};
+function showTabFromURL() {
+  const name=location.hash.slice(1);
+  switchTab(buttons.some(b=>b.dataset.tab===name)?name:"monitor");
+  window.scrollTo(0,0);
+}
+window.addEventListener("hashchange",showTabFromURL);
+$("limitStrip").onclick=e=>{
+  if(!e.target.closest("button,a")) location.hash="benchmark";
+};
+$("viewChart").onclick=()=>{location.hash="gantt";};
 function notify(message) {
   clearTimeout(timer);
   $("toast").textContent=message;
@@ -170,7 +186,7 @@ async function request(op,data) {
       $("strategyError").hidden=false;
       $("strategyError").textContent=e.message;
     }
-    if(!f || e instanceof TypeError) {
+    if(e instanceof TypeError) {
       $("connection").className="";
       $("connection").textContent="连接异常";
       $("warning").textContent="无法连接本地服务，请确认服务已启动后刷新页面。";
@@ -336,6 +352,7 @@ document.addEventListener("click",e=>{
     $("export").setAttribute("aria-expanded","false");
   }
 });
-switchTab("monitor");
-request("open");
+showTabFromURL();
+const params=new URLSearchParams(location.search),sample=params.get("sample");
+request("open",sample===null?{}:{sample,pm:params.get("pm")==="1"});
 requestAnimationFrame(tick);
