@@ -9,11 +9,21 @@
 ## 多人共同开发
 
 1. 先读 [协作指南](CONTRIBUTING.md)、目标目录 README 和相关 Issue。用 `git status -sb` 检查本地改动，不覆盖同伴工作。预留目录中的 README 描述未来接口，不能据此认定算法已经实现。
-2. 新工作从更新后的 main 建立独立的 `feat/<主题>`、`fix/<主题>` 或 `docs/<主题>` 分支。一项行为一个 PR。已经在功能分支上时继续当前工作，不擅自切换或重写他人提交。
+2. 按仓库负责人的最新要求，本仓库后续工作直接在 `main` 完成，不再建立 `docs/*` 分支。开始时核对分支、远端进度与未提交改动。有其他人正在进行的工作时保留现场，不擅自切换或重写他人提交。
 3. 数据负责人维护 data、scenarios 和版本化场景，算法负责人维护 algorithms 和模型说明，环境负责人维护 environment、rl_adapter，仿真负责人维护 simulator 与 configs。evaluation、依赖锁和 CI 由相关负责人共同评审。并行改动同一接口前先在 Issue 对齐输入输出、错误行为和兼容计划。
 4. 场景用 `evaluation.scenario.make_env` 创建独立环境。策略模块通过 `模块:choose` 加载，用 `python -m evaluation.benchmark` 比较。调整数据或评测协议时同步 tests/test_evaluation.py、样本和对应说明。不要给各算法复制环境或增加特例。
 5. 使用 `uv sync --locked` 安装依赖。先跑模块 README 中的测试，再跑全量测试。修改依赖同步 pyproject.toml 和 uv.lock。PR 中列出验收命令、结果及对旧实验的影响。
-6. 按路径暂存，检查 `git diff --cached --stat` 和 `git diff --cached --check`。排除本机凭据、权重、大型数据和运行产物。获得推送授权后推送自己的分支，按 PR 模板请求相关同伴评审，核对 regression 结果。冲突时保留双方有效改动并重测，不强推共享分支。
+6. 按路径暂存，检查 `git diff --cached --stat` 和 `git diff --cached --check`。排除本机凭据、权重、大型数据和运行产物。推送需要单独授权。核对 regression 结果，冲突时保留双方有效改动并重测，不强推共享分支。
+
+## 任务一 AMEC 快速接入
+
+先读算法仓库的 `README.md`、`exp/README.md`、`AMEC/training/ppo_rollout.py` 与 `AMEC/training/behavior_cloning.py`。已核对 AMEC 主分支 `c7211df`。旧 `phase2` 分支布局不同。只更新算法库的 `DES/cluster-tool-scheduling` 到含本适配的代码，外部训练数据独立解压到 **AMEC 根目录**，保留 `exp/datasets/` 结构，勿写进 DES。
+
+- **真实联调**　激活 AMEC 环境，从 AMEC 根目录运行 `python -B DES/cluster-tool-scheduling/scenarios/check_amec.py --il-dir exp/datasets/task1_v2_il --starts-dir exp/datasets/task1_v2_starts`。会用 CPU 检查原生 PPO 采样、恢复和参数更新，抽取四条完整 IL 轨迹做反向传播，核验两个现场。无须训练权重，不改实验目录。
+- **PPO**　`python -B -m AMEC.training.train_PPO --data-dir exp/datasets/task1_v2 --no-online-scenarios --device cpu`。训练和验证共用此目录，读取 `train_manifest.json` 和 `validation_manifest.json`。不关闭在线生成时仍从旧生成器抽 1–25 片。固定清单普通和故障各半。
+- **行为克隆**　`python -B -m AMEC.training.train_IL train --data-dir exp/datasets/task1_v2_il --validation-dir exp/datasets/long_validation_v1 --teacher-share 0 --device cpu`。仅 IL 包带逐步标签。旧 `train_cases()` 限定 80 个合成样本，不适用 V2。整包训练前先用上面的检查命令评估环境。
+- **直接调用**　先 `from AMEC.common.paths import use_des` 并执行 `use_des()`，再从 `scenarios.amec` 导入 `AMECDataset`。`ds = AMECDataset("exp/datasets/task1_v2")`，`ds.ids("train")` 取编号，`ds.make_env("train_0027_vary_pm")` 建独立环境。`TrainingEnv(dataset=ds)` 只用 train。用 `TrainingEnv(starts="exp/datasets/task1_v2_starts/recovery")` 和 `training_episode(t, obs, info)` 接管，禁止再次 reset。完整示例及打包步骤见 [AMEC 接入](docs/task1-amec.md)。
+- **回归**　回到 DES 根目录运行 `uv run --locked python -m unittest tests.test_amec tests.test_amec_demos tests.test_amec_episode tests.test_start_index tests.test_evaluation -v` 后跑全量测试。不要把 AMEC、Torch、模型或数据目录加进本项目依赖与版本控制。路径中 `_pm`、未来计划和示范标签只用于离线管理，不得传入在线策略。
 
 ## 任务一可视化工作台
 

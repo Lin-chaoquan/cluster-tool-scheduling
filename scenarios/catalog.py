@@ -169,8 +169,8 @@ class DatasetCatalog:
         """仅返回训练编号，抽样不使用故障时刻、目标或调度结果。"""
         return tuple(k for k, row in self._index().items() if row["split"] == "train")
 
-    def detail(self, case_id):
-        """按清单编号取样本，返回清单行及其核验后的原生场景。"""
+    def verified_bytes(self, case_id):
+        """按清单校验原始文件，供 JSON 加载和独立包导出共用。"""
         row = self._index().get(case_id) if isinstance(case_id, str) else None
         if row is None:
             raise ValueError("场景编号不在增量数据集清单中")
@@ -181,6 +181,12 @@ class DatasetCatalog:
             raise ValueError("本地场景文件缺失或无法读取") from None
         if sha256(data).hexdigest() != row["sha256"]:
             raise ValueError("场景文件的 SHA-256 摘要与清单不符")
+        return data
+
+    def detail(self, case_id):
+        """按清单编号取样本，返回清单行及其核验后的原生场景。"""
+        data = self.verified_bytes(case_id)
+        row = self._index()[case_id]
         try:
             case = json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique_object)
         except (ValueError, RecursionError):

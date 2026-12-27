@@ -17,6 +17,21 @@ PM_CASE = CASE.with_name("task1_pm_fault.json")
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_v2_path_requires_expected_device_and_preserves_explicit_config(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/"scenarios/task1-v2-25/case.json"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(CASE.read_bytes())
+            with self.assertRaises(FileNotFoundError):
+                make_env(path)
+            self.assertEqual(make_env(path, config=load_config()[0]).reset(), make_env(CASE).reset())
+            self.assertEqual(make_env(json.loads(path.read_bytes())).reset(), make_env(CASE).reset())
+            wrong = Path(tmp)/"scenarios/task1-v2-50/case.json"
+            wrong.parent.mkdir()
+            wrong.write_bytes(CASE.read_bytes())
+            with self.assertRaisesRegex(ValueError, "片数"):
+                make_env(wrong)
+
     def test_memory_inputs_match_files_and_survive_caller_edits(self):
         case = json.loads(CASE.read_text())
         devices = load_config()[0]

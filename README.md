@@ -2,6 +2,16 @@
 
 ClusterToolScheduling · v0.1.0 · Python 3.12
 
+## 在 AMEC 中直接使用数据集
+
+已用 AMEC `main` 的 `c7211df` 版本联调。先更新 `DES/cluster-tool-scheduling` 子模块到含适配代码的版本，再将 `amec_task1_v2.zip` 解压到 **AMEC 根目录**。数据独立放在 `exp/datasets/`，无需复制旧的 DES 输出目录。使用 AMEC 的 Python 环境，进入 AMEC 根目录检查接入。
+
+```sh
+python -B DES/cluster-tool-scheduling/scenarios/check_amec.py --il-dir exp/datasets/task1_v2_il --starts-dir exp/datasets/task1_v2_starts
+```
+
+PPO 选择 `--data-dir exp/datasets/task1_v2 --no-online-scenarios`，模仿学习选择 `--data-dir exp/datasets/task1_v2_il --teacher-share 0` 并保留独立长验证集。普通和故障恢复起点从 `exp/datasets/task1_v2_starts` 读取。见[JSON 清单、调用示例、重建与实测](docs/task1-amec.md)。
+
 ## 启动可视化工作台
 
 在仓库根目录执行以下命令。保留终端窗口，浏览器打开 [设备监控](http://127.0.0.1:8765/)，用 Ctrl+C 停止服务。

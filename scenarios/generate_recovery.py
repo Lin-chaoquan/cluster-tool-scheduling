@@ -16,6 +16,7 @@ from evaluation.scenario import make_env
 from rl_adapter import RLAdapter
 from run_simulation import select_actions
 from scenarios.generate_starts import _decision, _digest, _encode, _json, _row, _snapshot
+from scenarios.start_index import read_start
 from visualization.baselines import spt
 from visualization.policy import choose
 
@@ -216,21 +217,7 @@ def _produce(record, *, out, policies):
 def _read_record(root, start_id):
     if not isinstance(start_id, str) or not re.fullmatch("train_[0-9]{4}_r[0-9]{2}", start_id):
         raise ValueError("恢复起点编号无效")
-    source = start_id.rsplit("_", 1)[0]
-    text = _read(root, "manifest.csv").decode("utf-8-sig")
-    rows = [r for r in csv.DictReader(text.splitlines()) if r["start_id"] == start_id]
-    if len(rows) != 1 or rows[0]["source_id"] != source:
-        raise ValueError("未找到唯一匹配的训练起点")
-    raw = _read(root, f"records/{source}.json.gz")
-    digest = _digest(raw)
-    if digest != rows[0]["record_sha256"]:
-        raise ValueError("恢复记录摘要不符")
-    record = _json(gzip.decompress(raw))
-    snapshot = record["snapshots"][start_id]
-    entry = _entry(record, start_id, snapshot, digest)
-    if {k: str(v) for k, v in entry.items()} != rows[0]:
-        raise ValueError("恢复清单或快照摘要不符")
-    return record, snapshot
+    return read_start(root, start_id, _entry)
 
 
 def iter_demonstration(root, source_id):

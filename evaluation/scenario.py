@@ -4,6 +4,7 @@ from pathlib import Path
 
 from environment import ClusterToolEnv
 from simulator.config import DEFAULT_CONFIG
+from .task1_profiles import checked_device, default_device, profile
 
 
 def unique_object(pairs):
@@ -15,8 +16,8 @@ def unique_object(pairs):
     return result
 
 
-def make_env(scenario=None, *, config=DEFAULT_CONFIG, check_invariants=True):
-    """接收版本 1 文件或同结构字典。设备配置和 WLC 始终由独立的 config 提供。"""
+def make_env(scenario=None, *, config=None, check_invariants=True):
+    """版本 1 文件或字典。未传 config 时，独立 V2 包按目录匹配固定设备。"""
     options = {}
     if scenario is not None:
         case = scenario if isinstance(scenario, dict) else json.loads(
@@ -41,4 +42,10 @@ def make_env(scenario=None, *, config=DEFAULT_CONFIG, check_invariants=True):
                 and all(type(t) in (int, float) for t in row[1:]) for row in faults):
             raise ValueError("faults 须为 [PM名, 故障秒, 恢复秒] 的列表")
         options = dict(recipes=recipes, batch=batch, faults=[tuple(row) for row in faults])
+    if config is None:
+        config = default_device(scenario)
+        if config != DEFAULT_CONFIG:
+            if config.name != profile(len(options["batch"]))[1]:
+                raise ValueError("任务一 V2 设备目录与批次片数不匹配")
+            config = json.loads(checked_device(config), object_pairs_hook=unique_object)
     return ClusterToolEnv(config=config, check_invariants=check_invariants, **options)

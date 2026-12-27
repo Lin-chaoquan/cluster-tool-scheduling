@@ -9,6 +9,7 @@ from pathlib import Path
 import random
 
 from evaluation.scenario import make_env
+from evaluation.task1_profiles import CONFIG_SHA
 from rl_adapter import RLAdapter
 from run_simulation import select_actions
 from scenarios.catalog import earliest_pm_start
@@ -17,10 +18,6 @@ from visualization.policy import choose
 SEED = 20261227
 POLICY = "visualization.policy:choose"
 SOURCE_SHA = "023f3540a9c153e72a59117eb7be39a53e76ca45defb23795d500e942a804ca8"
-CONFIG_SHA = {
-    "device_25_10_10_50_2_restart.json": "775a2e179ec618d3fe7863cabf17b1e2af5bf47dcfe4f46a044cf1b9ffca9815",
-    "device_50_10_10_50_2_restart.json": "77bd2067a02056852c88fa1d31f4cf0c88c99cf646a4070c192c5bd20fcfcb8d",
-}
 DEFAULT_SOURCE = Path("outputs/v53_study/extra")
 DEFAULT_OUT = Path("outputs/task1_pm_faults")
 

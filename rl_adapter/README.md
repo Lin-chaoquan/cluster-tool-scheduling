@@ -1,5 +1,7 @@
 # 强化学习适配器
 
+[AMEC 训练](../docs/task1-amec.md)可传 `TrainingEnv(dataset=AMECDataset(root))`，或在 `starts` 指向含 `manifest.json` 的普通或故障恢复目录。`scenarios.amec_episode.training_episode` 只交接刚取得的现场。先运行 `uv run --locked python -m unittest tests.test_amec tests.test_amec_episode tests.test_start_index -v`。
+
 `RLAdapter(env)` 复用现有现场，显式 reset 才重建批次。适配器支持任务一标准 18 资源拓扑。
 
 1. [observation.py](observation.py) 根据 [schema.py](schema.py) 编码 W、P、F、G 和资源。W 可为空，跨帧用片号匹配。

@@ -40,6 +40,8 @@ assert any(c["command"] == ("PICK", "LL-A") for c in info["candidates"]["TMA"])
 
 ### 选择训练起点
 
+[AMEC 独立包](task1-amec.md)支持 `TrainingEnv(dataset=AMECDataset(root))` 和 JSON 起点清单。用 `training_episode(t, obs, info)` 接管刚取得的现场，转向标记从已发生的日志恢复。接管后交给 `ep.collect` 独占推进。`ep.initial_metrics` 为接管时全批累计值，`delta_faults`、`delta_processing_interruptions` 和 `delta_fault_returns` 为本段新增值。
+
 [TrainingEnv](../rl_adapter/training.py) 在一次 `reset` 中完成新建、预运行和接手。它保留加工进度、在途动作、清洁、退片和驻留计时。策略只接收当前可见信息。下面的示例使用[单 PM 故障包](task1-pm-faults.md)，从仓库根目录运行。
 
 ```python

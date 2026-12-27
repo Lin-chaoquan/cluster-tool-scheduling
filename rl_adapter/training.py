@@ -1,5 +1,4 @@
 """训练采样器的三种开局。预运行只交接同一现场，不改变 RLAdapter.reset 的原语义。"""
-import csv
 from importlib import import_module
 from math import isfinite
 from pathlib import Path
@@ -8,9 +7,10 @@ import re
 
 from evaluation.scenario import make_env
 from run_simulation import advance_fragment, select_actions
+from scenarios.amec import AMECDataset
 from scenarios.catalog import DEFAULT_ROOT, PM_ROOT, DatasetCatalog
 from scenarios.generate_starts import DEFAULT_ROOT as STARTS_ROOT, eligible_start, restore_start
-from simulator.config import DEFAULT_CONFIG
+from scenarios.start_index import start_index
 from .adapter import RLAdapter
 
 
@@ -63,7 +63,12 @@ class TrainingEnv:
             raise ValueError("预生成起点包和在线训练目录只能选择一个")
         self._starts = STARTS_ROOT if starts is None else Path(starts)
         root = (PM_ROOT if pm_faults else DEFAULT_ROOT) if dataset is None else dataset
-        self._catalog = DatasetCatalog(root, pm_faults=pm_faults)
+        if isinstance(root, AMECDataset):
+            if pm_faults:
+                raise ValueError("JSON 包同时提供两版，指定故障编号时使用 _pm 后缀")
+            self._catalog = root
+        else:
+            self._catalog = DatasetCatalog(root, pm_faults=pm_faults)
         self._policies = (("visualization.policy:choose", "visualization.baselines:spt")
                           if policies is None else tuple(policies))
         if not self._policies or isinstance(policies, str):
@@ -80,8 +85,7 @@ class TrainingEnv:
             if self._live:
                 ids = self._catalog.train_ids()
             else:
-                with (self._starts / "manifest.csv").open(encoding="utf-8-sig", newline="") as f:
-                    ids = tuple(row["start_id"] for row in csv.DictReader(f))
+                ids = tuple(start_index(self._starts))
             if not ids or len(set(ids)) != len(ids):
                 raise ValueError("训练清单为空或起点编号重复")
             self._ids = ids
@@ -89,7 +93,7 @@ class TrainingEnv:
 
     def _fresh(self, scenario, config, seed, *, auto_wait):
         case_id = isinstance(scenario, str) and re.fullmatch(
-            r"(train|validation|test|stress)_[0-9]{4}_[a-z]+", scenario)
+            r"(train|validation|test|stress)_[0-9]{4}_[a-z]+(?:_pm)?", scenario)
         if self._live or case_id:
             if not case_id or case_id[1] != "train" or config is not None:
                 raise ValueError("清单模式使用 train 场景编号和配套配置")
@@ -97,8 +101,7 @@ class TrainingEnv:
             if row["split"] != "train":
                 raise ValueError("只能采样 train")
             scenario, config = row["scenario"], row["config"]
-        env = make_env(scenario, config=DEFAULT_CONFIG if config is None else config,
-                       check_invariants=True)
+        env = make_env(scenario, config=config, check_invariants=True)
         adapter = RLAdapter(env, auto_wait=auto_wait)
         obs, info = adapter.reset(seed=seed)
         return adapter, obs, info

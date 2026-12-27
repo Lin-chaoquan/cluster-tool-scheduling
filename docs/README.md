@@ -3,6 +3,7 @@
 | 工作 | 首选文档 |
 | --- | --- |
 | 首次部署与评估 | [DES 交接](des-handover.md) |
+| 从 AMEC 训练与采样 | [独立 JSON 包、PPO、行为克隆和中途接管](task1-amec.md) |
 | 运行和比较在线调度 | [工作台操作](../visualization/USAGE.md)、[性能上限](../visualization/USAGE.md#性能上限) |
 | 生成与查看增量样本 | [生成算法、数据与配对示例](task1-extra-dataset.md) |
 | 对照 PM 故障与正常生产 | [V2 单、双 PM 场景与独立测试集](task1-pm-v2.md)、[首版单腔停机](task1-pm-faults.md) |

@@ -12,6 +12,7 @@ import re
 from evaluation.scenario import make_env, unique_object
 from rl_adapter import RLAdapter
 from run_simulation import select_actions
+from scenarios.start_index import read_start
 
 
 DEMOS = Path("outputs/v53_study/demos_256/demos.jsonl.gz")
@@ -182,28 +183,7 @@ def build(root=DEFAULT_ROOT, *, demos=DEMOS, repo=Path("."), workers=3):
 def _read_start(root, start_id):
     if not isinstance(start_id, str) or not re.fullmatch("train_[0-9]{4}_(0[1-9]|10)", start_id):
         raise ValueError("训练起点编号无效")
-    source = start_id.rsplit("_", 1)[0]
-    root = Path(root).resolve(strict=True)
-    manifest = root / "manifest.csv"
-    path = root / "records" / (source + ".json.gz")
-    if manifest.resolve(strict=True) != manifest:
-        raise ValueError("起点数据不可通过链接跳转")
-    with manifest.open(encoding="utf-8-sig", newline="") as f:
-        rows = [r for r in csv.DictReader(f) if r["start_id"] == start_id]
-    if len(rows) != 1 or rows[0]["source_id"] != source:
-        raise ValueError("清单中未找到唯一对应的训练起点")
-    if path.resolve(strict=True) != path:
-        raise ValueError("起点数据不可通过链接跳转")
-    data = path.read_bytes()
-    digest = _digest(data)
-    if digest != rows[0]["record_sha256"]:
-        raise ValueError("训练起点文件摘要不符")
-    record = _json(gzip.decompress(data))
-    snapshot = record["snapshots"][start_id]
-    row = _row(record, start_id, snapshot, digest)
-    if {k: str(v) for k, v in row.items()} != rows[0]:
-        raise ValueError("训练起点、输入或快照与清单不符")
-    return record, snapshot
+    return read_start(root, start_id, _row)
 
 
 def restore_start(root, start_id):

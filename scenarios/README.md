@@ -1,5 +1,7 @@
 # 任务一场景加载
 
+[导出和使用 AMEC 独立 JSON 包](../docs/task1-amec.md)　`python -m scenarios.amec` 导出配对场景，`python -m scenarios.amec_demos` 导出带标签的普通及恢复示范，`python -m scenarios.start_index` 导出可接管现场。`AMECDataset` 按划分缓存编号并校验场景和设备摘要。测试用 `uv run --locked python -m unittest tests.test_amec tests.test_amec_demos tests.test_amec_episode tests.test_start_index -v`。
+
 **[生成 5,120 个增量场景](../docs/task1-extra-dataset.md)**　准备好本地 v5 和 V5.3 后，从根目录运行 `uv run --locked python -m scenarios.generate_extra --out outputs/v53_study/extra`。输出目录须为新目录。已有增量包时直接运行 `uv run --locked python -m visualization`，打开[数据集](http://127.0.0.1:8765/#dataset)查看实际配方矩阵和同源变体。小样本回归用 `uv run --locked python -m unittest tests.test_generate_extra -v`。
 
 [V5Dataset](v5_loader.py) 从[本地 v5 数据集](../data/dataset/v5/README.md)读取一个划分，按 case_id 和 mode 对齐生产与故障记录。构造时校验全表，选择记录后生成版本 1 场景和独立设备配置，调用 [evaluation.scenario.make_env](../evaluation/scenario.py)。不修改共享 JSON，不复用环境。
