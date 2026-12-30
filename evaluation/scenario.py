@@ -64,7 +64,7 @@ def resolve_scenario(scenario=None, *, config=None, wafer_count=None):
     if config is None:
         config = default_device(scenario)
         if config != DEFAULT_CONFIG:
-            if config.name != profile(len(case["batch"]))[1]:
+            if config.name not in {profile(len(case["batch"]), mode)[1] for mode in ("restart", "resume")}:
                 raise ValueError("任务一 V2 设备目录与批次片数不匹配")
             config = json.loads(checked_device(config), object_pairs_hook=unique_object)
     return case, config

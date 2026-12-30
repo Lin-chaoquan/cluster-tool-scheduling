@@ -1,5 +1,7 @@
 # AMEC 任务一独立数据集与训练接入
 
+新增 [V2 续作接入](task2-resume.md) 和 [恢复训练实验](../tools/recovery_lab/README.md)。原版 task1_v2 默认 restart，task1_v2_resume 使用独立设备配置和示范。
+
 适用于 [AMEC 主分支快照 c7211df](https://github.com/gausung33-bot/AMEC/tree/c7211df0c600c549a6c77db55426ad5db025bf91)。按该仓库 [README](https://github.com/gausung33-bot/AMEC/blob/c7211df/README.md) 和 [实验目录说明](https://github.com/gausung33-bot/AMEC/blob/c7211df/exp/README.md)，数据统一放在 AMEC 自己的 `exp/datasets/`，仿真代码放在 `DES/cluster-tool-scheduling/`。旧版 `phase2/des_integration/` 工作区的目录约定不同。
 
 ## 先验证安装

@@ -2,6 +2,7 @@
 
 | 工作 | 首选文档 |
 | --- | --- |
+| 任务二故障恢复与性能复核 | [Resume 开发日志](task2-resume.md)、[训练实验](../tools/recovery_lab/README.md) |
 | 首次部署与评估 | [DES 交接](des-handover.md) |
 | 从 AMEC 训练与采样 | [独立 JSON 包、PPO、行为克隆和中途接管](task1-amec.md) |
 | 运行和比较在线调度 | [工作台操作](../visualization/USAGE.md)、[性能上限](../visualization/USAGE.md#性能上限) |

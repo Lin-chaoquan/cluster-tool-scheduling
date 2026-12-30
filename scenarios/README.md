@@ -1,5 +1,7 @@
 # 任务一场景加载
 
+**V2 续作包**　执行 `python -m scenarios.amec_resume --source 原版目录 --out 新目录`。生成器接受完整 AMEC V2 包或包含 data、outputs 的 V2 根目录。见[转换与自检](../docs/task2-resume.md)。
+
 `DatasetCatalog(root).ids("train", wafer_count=25)` 和 `AMECDataset(root).ids("train", wafer_count=25, pm_faults=False)` 按清单顺序返回指定片数的普通编号。CSV 故障版用 `DatasetCatalog(pm_root, pm_faults=True)`，AMEC 故障版用 `ids(..., pm_faults=True)`。`scenarios.selection.select_sample` 按普通编号排序后用种子抽样，返回编号、场景和配套设备，供仿真入口构建环境。`python -m scenarios.amec --dataset 原目录 --wafer-count 50 --out 新目录` 生成仅筛选 train 的[独立 PPO 子集](../docs/task1-amec.md#按片数选择训练数据)。
 
 [导出和使用 AMEC 独立 JSON 包](../docs/task1-amec.md)　`python -m scenarios.amec` 导出配对场景，`python -m scenarios.amec_demos` 导出带标签的普通及恢复示范，`python -m scenarios.start_index` 导出可接管现场。`AMECDataset` 按划分缓存编号并校验场景和设备摘要。测试用 `uv run --locked python -m unittest tests.test_amec tests.test_amec_demos tests.test_amec_episode tests.test_start_index -v`。

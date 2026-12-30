@@ -1,8 +1,10 @@
 # 场景加载和批量评测
 
+[离线 WPH 复核](../docs/task2-resume.md) 仅支持 V2 原版 restart。加工续作不能直接使用该故障上限。
+
 `make_env(wafer_count=N)` 新建 1～50 片的默认配方批次。默认设备的 FOUP 容量取 25 或 50，显式配置的容量不变。`make_env(scenario, wafer_count=N)` 对固定输入只核对片数。对清单按划分、片数、种子抽取场景，可用 `run_simulation.py --dataset 目录 --split train --wafer-count 50 --seed 0`。见[命令行示例](../README.md#按晶圆片数接入数据集)。
 
-[独立 V2 数据包](../docs/task1-amec.md)支持只传入场景文件路径。未显式给出 `config` 时，仅 `scenarios/task1-v2-25/` 和 `scenarios/task1-v2-50/` 下的文件按所在目录匹配包内固定的 `configs/device_*.json`。校验容量和设备摘要，缺文件或配置改变时拒绝启动。普通文件和内存字典沿用默认设备，显式 `config` 优先。`run_simulation.py` 和 `evaluation.benchmark` 遵循同一规则。
+[独立 V2 数据包](../docs/task1-amec.md)支持只传入场景文件路径。未显式给出 `config` 时，`scenarios/task1-v2-25/`、`scenarios/task1-v2-50/` 及对应的 `task1-v2-25-resume/`、`task1-v2-50-resume/` 下的文件按所在目录匹配包内固定的 `configs/device_*.json`。校验容量和设备摘要，缺文件或配置改变时拒绝启动。普通文件和内存字典沿用默认设备，显式 `config` 优先。`run_simulation.py` 和 `evaluation.benchmark` 遵循同一规则。
 
 Python 的 `make_env(scenario, config=...)` 支持版本 1 场景文件及同结构字典，config 可传独立设备字典。两者分别校验，场景字段不能覆盖设备配置。调用后修改输入字典不会影响已建环境的 reset。命令行仍使用文件路径。批量 JSON 的加载和抽样见 [v5 指南](../scenarios/README.md)。
 
