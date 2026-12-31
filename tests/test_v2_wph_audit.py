@@ -3,6 +3,7 @@
 import unittest
 
 from evaluation.audit_v2_wph import check_cases, restart_capacity
+from evaluation.resume_limits import resume_limits
 from evaluation.scenario import make_env
 from rl_adapter import RLAdapter
 from run_simulation import run_episode
@@ -35,6 +36,10 @@ class WphAuditTests(unittest.TestCase):
                         self.assertGreaterEqual(seconds, lower)
                     else:
                         self.assertLess(seconds, lower)
+                        limits = resume_limits(case, device)
+                        self.assertEqual(limits["no_hit_lower_s"], lower)
+                        self.assertEqual(limits["fault_lower_s"], 947)
+                        self.assertLessEqual(limits["fault_lower_s"], seconds)
                         with self.assertRaisesRegex(ValueError, "不能用于加工续作"):
                             restart_capacity(case, device)
 

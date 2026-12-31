@@ -1,14 +1,34 @@
 """离线复核原版 V2 上限及基准记录。停机表仅在此使用，禁止导入在线策略。"""
 
 import argparse
-from collections import Counter
 import csv
+from collections import Counter
 from math import isclose
 from pathlib import Path
 from statistics import mean
 
 from scenarios.amec import AMECDataset
 from visualization.limits import estimate_limits
+
+
+def intact_finishes(row, size, ids, initial, outages):
+    """完整加工片的乐观结束时刻。忽略其他片占用，适用每腔至多一次 V2 停机。"""
+    finishes = []
+    for k in ids:
+        if not row[k]:
+            continue
+        t = initial
+        a, b = outages.get(k, (0, 0))
+        for _ in range(size):
+            if t - 5 < b and t + row[k] > a:
+                t = b + 5
+            end = t + row[k]
+            finishes.append(end)
+            t = end + 60
+            # 取片 5 秒后清洁 50 秒，清洁暂停的时间需要补足。
+            if end + 5 < b and end + 55 > a:
+                t += b - max(a, end + 5)
+    return sorted(finishes)
 
 
 def restart_capacity(case, device):
@@ -28,22 +48,8 @@ def restart_capacity(case, device):
         second = min(filter(None, row[4:]))
         # 各道最早开工、末次加工结束到回盒的最短余程，忽略机械臂争用。
         for ids, initial, tail in [(range(4), 45, 147 + second), (range(4, 9), 135 + first, 57)]:
-            finishes = []
-            for k in ids:
-                if not row[k]:
-                    continue
-                t = initial
-                a, b = outages.get(k, (0, 0))
-                for _ in range(size):
-                    if t - 5 < b and t + row[k] > a:
-                        t = b + 5
-                    end = t + row[k]
-                    finishes.append(end)
-                    t = end + 60
-                    # 取片 5 秒后清洁 50 秒，清洁暂停的时间需要补足。
-                    if end + 5 < b and end + 55 > a:
-                        t += b - max(a, end + 5)
-            lower = max(lower, sorted(finishes)[size - 1] + tail)
+            finishes = intact_finishes(row, size, ids, initial, outages)
+            lower = max(lower, finishes[size - 1] + tail)
     return lower
 
 

@@ -1,6 +1,6 @@
 # 场景加载和批量评测
 
-[离线 WPH 复核](../docs/task2-resume.md) 仅支持 V2 原版 restart。加工续作不能直接使用该故障上限。
+[原版离线 WPH 复核](../docs/task2-resume.md)只用于 V2 restart。续作用 `python -m evaluation.audit_resume --dataset ../../exp/datasets/task1_v2_resume`。配对回放和损片核查参见[续作评测记录](../docs/task2-resume-evaluation.md)。两种上限仅供离线比较。
 
 `make_env(wafer_count=N)` 新建 1～50 片的默认配方批次。默认设备的 FOUP 容量取 25 或 50，显式配置的容量不变。`make_env(scenario, wafer_count=N)` 对固定输入只核对片数。对清单按划分、片数、种子抽取场景，可用 `run_simulation.py --dataset 目录 --split train --wafer-count 50 --seed 0`。见[命令行示例](../README.md#按晶圆片数接入数据集)。
 
