@@ -77,3 +77,7 @@ uv run --locked --with onnx --with onnxruntime python -m unittest visualization.
 新增[续作工期下界](../evaluation/resume_limits.py)、[配对回放](../evaluation/replay_v2_modes.py)、[上限核查](../evaluation/audit_resume.py)与[损片诊断](../evaluation/diagnose_resume.py)。对原版工期公式仅提取共享的完整加工时刻计算，不改变原命令。仿真、策略、数据生成和训练入口保持不变。按场景适配重做和续作两种上限，不能直接用合并平均值衡量单个模型的表现。
 
 新增验证覆盖换腔后重复中断、停机与加工完成同秒、混合配方、非整数秒下界、不同恢复机制、漏批、重复行、驻留窗口边界和测试集隔离。复现命令、测量结果和局限见[12 月 31 日评测记录](task2-resume-evaluation.md)。
+
+## 06　2026-12-31 同臂取片保护
+
+根据上一轮损片分析，加入[预判取片冲突的可选策略和验证报告](task2-pickup-guard.md)。在取片前、持片选择目标腔时、强退调度前分别检查剩余时间。训练和评估继续使用原始 DES。新增特征以独立矩阵返回，未改变原有观测形状。
