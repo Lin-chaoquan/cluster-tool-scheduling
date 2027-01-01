@@ -1,5 +1,7 @@
 # 集束型半导体设备在线动态晶圆调度
 
+**任务二 · 故障续作**　[开发日志、数据转换与 WPH 复核](docs/task2-resume.md) · [故障恢复训练和配对评估](tools/recovery_lab/README.md)。支持从原版 V2 生成独立续作包，旧场景继续使用 restart。详见[续作上限和损片分析](docs/task2-resume-evaluation.md)及[同臂取片保护、实测结果和模型接入](docs/task2-pickup-guard.md)。
+
 ClusterToolScheduling · v0.1.0 · Python 3.12
 
 ## 在 AMEC 中直接使用数据集

@@ -17,6 +17,31 @@ PM_CASE = CASE.with_name("task1_pm_fault.json")
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_resume_audit_uses_validation_only(self):
+        from unittest.mock import patch
+
+        from evaluation.replay_v2_modes import replay
+
+        case = dict(
+            version=1,
+            recipes={"A": [300, 0, 0, 0, 100, 0, 0, 0, 0]},
+            batch={"W01": ["A", 0]},
+            faults=[["PM1", 315, 615]],
+        )
+        device = load_config()[0]
+        device["PM"].update(processing_fault="restart", cleaning_fault="resume")
+        resume = dict(device, PM=dict(device["PM"], processing_fault="resume"))
+        with patch("evaluation.replay_v2_modes._dataset") as factory:
+            factory.return_value.detail.side_effect = [
+                dict(scenario=case, config=d) for d in (device, resume, device, device)
+            ]
+            job = ("old", "new", "validation_0000_control_pm")
+            pair = replay(job)
+            self.assertEqual([r["elapsed_s"] for r in pair], [1250, 980])
+            self.assertEqual(device["PM"]["processing_fault"], "restart")
+            with self.assertRaisesRegex(ValueError, "双版本输入不一致"):
+                replay(job)
+
     def test_custom_size_and_pinned_batches(self):
         self.assertEqual(make_env(wafer_count=25).reset(), make_env().reset())
         for n, capacity in ((1, 25), (25, 25), (26, 50), (50, 50)):

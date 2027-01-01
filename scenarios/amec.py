@@ -16,8 +16,8 @@ REPO = Path(__file__).resolve().parents[1]
 _ID = re.compile(r"(train|validation|test|stress)_([0-9]{4})_(control|vary|length|timing|bottleneck)(_pm)?")
 
 
-def _paths(key, n):
-    directory, device = profile(n)
+def _paths(key, n, mode="restart"):
+    directory, device = profile(n, mode)
     return f"scenarios/{directory}/{key}.json", f"configs/{device}"
 
 
@@ -37,6 +37,7 @@ class AMECDataset:
     def __init__(self, root):
         self.root = Path(root).resolve(strict=True)
         self._indexes = {}
+        self._fault_mode = None
 
     @staticmethod
     def has_manifest(root):
@@ -58,12 +59,17 @@ class AMECDataset:
             if not isinstance(rows, list) or not rows:
                 raise ValueError("JSON 场景清单须为非空数组")
             index = {}
+            mode = self._fault_mode
             for row in rows:
                 if not isinstance(row, dict):
                     raise ValueError("场景清单行须为对象")
                 key = row.get("trajectory_id")
                 actual, _ = _parse_id(key)
-                scenario, config = _paths(key, row.get("n"))
+                selected = row.get("processing_fault", "restart")
+                if mode is not None and mode != selected:
+                    raise ValueError("同一数据包不能混用故障机制")
+                mode = selected
+                scenario, config = _paths(key, row.get("n"), mode)
                 if (actual != split or row.get("split") != split or key in index
                         or row.get("scenario") != scenario or row.get("config") != config
                         or row.get("source_id") != "_".join(key.split("_")[:2])
@@ -76,6 +82,7 @@ class AMECDataset:
                 if other not in index or any(row.get(k) != index[other].get(k)
                                              for k in ("n", "k", "counts", "config")):
                     raise ValueError("缺少配对的普通或 PM 场景，或两版库存不一致")
+            self._fault_mode = mode
             self._indexes[split] = index
         return self._indexes[split]
 
@@ -170,11 +177,11 @@ def _export_pair(row, normal, pm, out, repo):
                    source_id=row["source_id"], n=n, k=len(counts), counts=counts)
 
 
-def _prepare(out):
+def _prepare(out, mode="restart"):
     out.mkdir(parents=True)
     (out / "configs").mkdir()
     for size in (25, 50):
-        (out / "scenarios" / profile(size)[0]).mkdir(parents=True)
+        (out / "scenarios" / profile(size, mode)[0]).mkdir(parents=True)
 
 
 def _manifest(out, split, rows):
@@ -216,7 +223,7 @@ def export_training_subset(out, *, dataset, wafer_count):
     out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out.parent) as tmp:
         stage = Path(tmp) / "dataset"
-        _prepare(stage)
+        _prepare(stage, source._fault_mode)
         _manifest(stage, "train", [source._row(key) for key in train])
         subset = AMECDataset(stage)
         totals = {}
@@ -228,6 +235,8 @@ def export_training_subset(out, *, dataset, wafer_count):
             rows = subset._index(split)
             totals[split] = len(rows)
             for row in rows.values():
+                if row.get("processing_fault", "restart") != source._fault_mode:
+                    raise ValueError("训练与留出集的故障机制不一致")
                 config = row["config"]
                 if not (stage / config).exists():
                     (stage / config).write_bytes(checked_device(source._file(config)))

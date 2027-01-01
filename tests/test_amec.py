@@ -12,6 +12,7 @@ from evaluation.scenario import make_env
 from evaluation.task1_profiles import CONFIG_SHA, profile
 from rl_adapter.training import TrainingEnv
 from scenarios.amec import AMECDataset, export, export_training_subset, main
+from scenarios.amec_resume import generate
 from scenarios.check_amec import _probe_ids
 from simulator.config import load_config
 from tests.test_audit_pm_v2 import _csv
@@ -62,6 +63,27 @@ class AMECTests(unittest.TestCase):
         self.out.parent.mkdir(parents=True)
         (base/"export").rename(self.out)
         self.ds = AMECDataset(self.out)
+
+    def test_resume_conversion_preserves_scenarios_and_rejects_overwrite(self):
+        target = self.base / "resume"
+        for n in (5, 50):
+            device = self.ds.device(f"train_{n:04}_control")
+            device["PM"]["processing_fault"] = "resume"
+            raw = (json.dumps(device, indent=2) + "\n").encode()
+            CONFIG_SHA[profile(n, "resume")[1]] = sha256(raw).hexdigest()
+        with self.assertRaisesRegex(ValueError, "完整 V2"):
+            generate(self.out, target)
+        self.assertFalse(target.exists())
+        generate(self.out, target, full=False)
+        new = AMECDataset(target)
+        for key in self.ds.train_ids():
+            self.assertEqual(self.ds.path(key).read_bytes(), new.path(key).read_bytes())
+            self.assertEqual(new.device(key)["PM"]["processing_fault"], "resume")
+            self.assertNotEqual(self.ds.path(key).parent.name, new.path(key).parent.name)
+        with self.assertRaises(FileExistsError):
+            generate(self.out, target)
+        with self.assertRaises(ValueError):
+            generate(target, self.base / "again", full=False)
 
     def test_json_paths_and_long_batch(self):
         rows = json.loads((self.out/"train_manifest.json").read_text(encoding="utf8"))
